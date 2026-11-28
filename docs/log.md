@@ -5,7 +5,24 @@ Nix で開発環境を作り直す作業の記録。新しいものが上。
 
 ---
 
+## 2026-11-29
+
+### Claude Code の見た目を変えた
+
+- テーマを dark-ansi にした（~/.claude/settings.json の theme）。ターミナル（Ghostty）の色をそのまま使うので、theme コマンドで切りかえた色に合う
+- さらに、色を自分で決めるテーマ（~/.claude/themes/nix.json。settings.json の theme は "custom:nix"）を作った。最初はパレットから Nix で作ったが、Neovim の色（sora はパレットと少しちがう）と同じにしたいという希望で、Neovim の実際の色から作るようにした（nvim/lua/claude_theme.lua）。theme コマンドが切りかえのあとに nvim --headless で書き出す。割り当て: 文字 Normal、薄い文字 Comment、細い線 LineNr、枠 FloatBorder、目立たせる色 Title、成功・注意・エラーは診断の色、差分 DiffAdd/DiffDelete、自分のメッセージの背景 CursorLine、選んだところ Visual
+- 自分のメッセージの帯の色がテーマどおりにならなかった（#171a24 が青緑、#283448 がグレー #5f5f5f に）。原因は Claude Code が tmux の中では 256色で表示していたこと。CLAUDE_CODE_TMUX_TRUECOLOR=1 を home.sessionVariables に足した（Claude Code の中身を調べて見つけた、説明に載っていない設定）
+- 説明に載っていない色の名前 background（標準は青緑）もある。claude_theme.lua で CursorLine にしている
+- 下のステータスラインも作ってみたが、見た目の世界観に合わなかったので消した（Claude Code はステータスラインの中身しか変えられず、位置や案内の行は変えられない）
+- そのあと、使った量だけを薄い文字（comment）で出すステータスラインを作り直した（home.nix の claude-statusline）。`ctx 29% 290k · 5h 75% · 7d 36%` のように、記憶の枠・5時間の枠・1週間の枠を出す。80% を超えたら黄、95% を超えたら赤。色はパレットではなく Claude Code のテーマのファイル（Neovim の色）から読むので、どのテーマでもほかの部分とそろう（inactive・warning・error）
+
 ## 2026-11-28
+
+### opencode を 2.4.2 にした
+
+- ChatGPT でログインして使うときの直し（GPT 6.2 のモデル、モデル一覧の自動更新、ログイン切れの直し）が 2.3.1〜2.4.0 で入ったので、最新の 2.4.2 にした
+- nixpkgs-unstable は 2.3.0、master は 2.4.1 だったので、flake.nix に nixpkgs-master を足し、master の組み立て方を 2.4.2 に上げて自分で組み立てる（overlay）。組み立て済みのものは配られていないので、自分の Mac で組み立てた
+- unstable に 2.4.2 以上が来たら、flake.nix の overlay と nixpkgs-master は消してよい
 
 ### 更新で yabai と skhd が動かなくなったのを直した
 

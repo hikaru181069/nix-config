@@ -109,9 +109,37 @@ let
       for client in $(tmux list-clients -F '#{client_name}' 2>/dev/null); do
         printf '\033]112\007' >"$client" 2>/dev/null || true
       done
+      # Claude Code の色を、新しいテーマの Neovim の色から作り直す（nvim/lua/claude_theme.lua）
+      nvim --headless +'lua require("claude_theme").write()' +qa >/dev/null 2>&1 || true
       # 壁紙を、新しいテーマのターミナルの背景と同じ色の無地にする（新しくできた theme コマンドに入っている画像を使う）
       "$(command -v theme)" --set-wallpaper || true
       echo "テーマを「''${name}」にしました。Neovim は開き直すと新しい色になります"
+    '';
+  };
+  # Claude Code の下のステータスライン（~/.claude/settings.json の statusLine から呼ばれる。標準入力に JSON が来る）
+  # 使った量だけを、薄い文字（Claude Code のテーマの inactive = Neovim の Comment）で小さく出す: 記憶の枠（ctx）・5時間の枠（5h）・1週間の枠（7d）
+  # 80% を超えたら warning（DiagnosticWarn）、95% を超えたら error（DiagnosticError）
+  claude-statusline = pkgs.writeShellApplication {
+    name = "claude-statusline";
+    runtimeInputs = [ pkgs.jq ];
+    text = ''
+      c() { local h=''${1#\#}; printf '\033[38;2;%d;%d;%dm' "0x''${h:0:2}" "0x''${h:2:2}" "0x''${h:4:2}"; }
+      # 色は Claude Code のテーマ（Neovim の色から作ったもの）から読む。ほかの部分と必ずそろう。読めないときはパレットの色
+      theme="$HOME/.claude/themes/nix.json"
+      read -r inactive warning error < <(jq -r '[.overrides.inactive, .overrides.warning, .overrides.error] | map(. // "") | join(" ")' "$theme" 2>/dev/null || true)
+      dim=$(c "''${inactive:-${palette.comment}}") warn=$(c "''${warning:-${palette.yellow}}") bad=$(c "''${error:-${palette.red}}") r=$'\033[0m'
+      pct() { if [ "$1" -ge 95 ]; then printf '%s' "$bad"; elif [ "$1" -ge 80 ]; then printf '%s' "$warn"; else printf '%s' "$dim"; fi; printf '%s%%%s' "$1" "$r"; }
+      read -r ctx tokens five week < <(jq -r '[
+        (.context_window.used_percentage // 0),
+        ((.context_window.total_input_tokens // 0) / 1000 | floor),
+        (.rate_limits.five_hour.used_percentage // -1),
+        (.rate_limits.seven_day.used_percentage // -1)
+      ] | map(tostring) | join(" ")')
+      sep="$dim · $r"
+      out="''${dim}ctx $r$(pct "$ctx")$dim ''${tokens}k$r"
+      [ "$five" -ge 0 ] && out+="$sep''${dim}5h $r$(pct "$five")"
+      [ "$week" -ge 0 ] && out+="$sep''${dim}7d $r$(pct "$week")"
+      printf '%s' "$out"
     '';
   };
   # Claude Code の状態を、いまいる tmux のパネルに記録する（Claude Code の hooks から呼ばれる。~/.claude/settings.json）
@@ -408,6 +436,8 @@ in
   # tmux のサーバーは1ユーザーに1つ（/tmp/tmux-<uid>/default）なので、そのままだと旧環境の tmux に
   # つながってしまう。Nix 環境ではソケットを macOS のユーザー専用一時フォルダ（$TMPDIR）に置いて分ける
   home.sessionVariables.TMUX_TMPDIR = "\${TMPDIR}";
+  # Claude Code は tmux の中だと、これが無いと 256色に落として表示する（テーマの色が近い 256色に丸められる）
+  home.sessionVariables.CLAUDE_CODE_TMUX_TRUECOLOR = "1";
 
   programs.git = {
     enable = true;
@@ -989,6 +1019,9 @@ in
       setw -g window-status-activity-style "underscore,fg=${p.text_comment},bg=${p.bg_bar}"
       # 今のタブの見た目は window-status-current-format で全部決めるので、ほかの飾りは付けない（tmux 3.8 から標準が下線になった）
       setw -g window-status-current-style default
+      # Claude Code を tmux の中でもフルカラーで表示させる（home.sessionVariables にもあるが、tmux の新しいタブには
+      # シェルの設定が読み直されずに届かないことがあるので、tmux からも渡す）
+      set-environment -g CLAUDE_CODE_TMUX_TRUECOLOR 1
       # tmux 3.8 から、ポップアップ（sesh の画面など）とメニューの標準の背景が灰色になった。前と同じ（背景なし）に戻す
       set -g popup-style default
       set -g popup-border-style default
@@ -1109,6 +1142,7 @@ in
     pkgs.sesh
     # Claude Code の状態を tmux に伝える（hooks から呼ぶ）
     claude-tmux
+    claude-statusline
     # フォントを切り替える（font 名前）
     font-switch
     # 半透明を切り替える（transparent on / off / 0.8）
