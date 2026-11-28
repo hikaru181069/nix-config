@@ -1,4 +1,4 @@
--- Claude Code の色（~/.claude/themes/nix.json）を、今の Neovim の色から作る
+-- Claude Code の色（~/.claude/themes/nix.json）と Codex の入力欄の色を、今の Neovim の色から作る
 -- theme コマンドがテーマを切りかえたあとに、nvim --headless で呼ぶ（Claude Code はファイルが変わるとすぐ読み直す）
 -- 割り当ては Neovim の役割どおり: 文字 Normal、薄い文字 Comment、枠 FloatBorder、目立たせる色 Title、診断の色、差分 DiffAdd/DiffDelete
 local M = {}
@@ -65,6 +65,12 @@ function M.write(path)
   local tmp = path .. ".tmp"
   vim.fn.writefile({ vim.json.encode(theme) }, tmp)
   os.rename(tmp, path)
+  -- Codex の入力欄と送信済みの発言の色（「文字の色 背景の色」）。Claude Code の自分のメッセージの帯と同じ色にする
+  -- （flake.nix で書きかえた Codex が、起動のときにこのファイルを読む）
+  local codex = vim.fn.expand("~/.codex/themes/nix-config-prompt")
+  vim.fn.mkdir(vim.fn.fnamemodify(codex, ":h"), "p")
+  vim.fn.writefile({ overrides.text .. " " .. overrides.userMessageBackground }, codex .. ".tmp")
+  os.rename(codex .. ".tmp", codex)
 end
 
 return M

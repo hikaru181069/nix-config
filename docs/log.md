@@ -7,6 +7,32 @@ Nix で開発環境を作り直す作業の記録。新しいものが上。
 
 ## 2026-11-29
 
+### Codex で Ctrl-H と日本語入力が使えなくなったのを直した
+
+- Codex の会話が、コードの色分けを Neovim に任せる書きかえを入れた（codex/neovim_highlight.rs）。Codex は裏で nvim --headless --listen を起動し、ふだんの Neovim の設定を全部読みこむ
+- 日本語が打てない: 裏の Neovim も ime.lua を動かし、起動のときに英字にし、さらに「日本語入力がオンになったら英字に戻す」見張りを動かしていた。ime.lua で --headless のときは何もしないようにした
+- Ctrl-H が使えない: vim-tmux-navigator は「そのペインの tty で nvim が動いているか」で決める。Codex の裏の Neovim も同じ tty にいるので、Neovim がいると判定されて Ctrl-H が Codex に渡っていた。@vim_navigator_check を差しかえ、--headless・--server を含むものを外した
+- 確かめ方の注意: この環境の対話シェルでは grep が ugrep に置きかわっている。tmux は /bin/sh と /usr/bin/grep で判定するので、試すときもそれで試す
+
+### Neovim の色分け（tree-sitter）の言語を足した
+
+- Codex の色分けを Neovim に任せる案を考えたときに、入っている言語が 17 個だけと分かった（Rust の道具は rustup で入っているが、Neovim の Rust の色分けは入っていなかった）
+- rust・cpp・toml・yaml と、Web 開発でよく使う sql・dockerfile・scss・graphql・vue・svelte・astro・jsdoc・diff・gitcommit・git_rebase を足した（組み立て済みのものを使うので、組み立ては増えない）
+- 入っていない言語は、Codex の案では Codex の標準の色分けに戻る
+
+### Codex の入力欄の色の書きかえを、どのテーマでも同じにした
+
+- Codex の会話で、sora のときだけ Codex のプログラム（tui/src/style.rs）を書きかえて、入力欄と送信済みの発言に色を当てていた。色はプログラムに直接書いてあった
+- これだと、テーマを sora にしたり外したりするたびに Codex（Rust の大きなプログラム）の組み立て直しが起きる（M5 Pro でも十数分）
+- 書きかえはどのテーマでも同じにして、色は ~/.codex/themes/nix-config-prompt（「文字の色 背景の色」。home.nix がパレットの fg と bg_alt から作る）を起動のときに読むようにした。組み立て直しは Codex の版が変わったときだけ
+- そのあと、Claude Code の自分のメッセージの帯（Neovim の CursorLine）と色がずれていた（Codex は bg_alt）ので、色のファイルも claude_theme.lua で Neovim の色から書き出すようにした（文字 Normal、背景 CursorLine）。theme コマンドが Claude Code のテーマと一緒に書き出す
+
+### Codex CLI を Nix で入れ直した
+
+- Homebrew の cask（codex 0.121.0）は「入っている」ことになっていたが、中身が 0 バイトで codex コマンドも無く、動かなかった
+- コマンドとして使うものは Nix に寄せる考えで、home.nix に pkgs.codex（0.171.0。組み立て済みが配られている）を足し、darwin.nix の cask から消した（rebuild のとき、cleanup = "uninstall" で Homebrew の記録も消える）
+- ログインの情報などは ~/.codex（Codex アプリと共有）
+
 ### Claude Code の見た目を変えた
 
 - テーマを dark-ansi にした（~/.claude/settings.json の theme）。ターミナル（Ghostty）の色をそのまま使うので、theme コマンドで切りかえた色に合う

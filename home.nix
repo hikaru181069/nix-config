@@ -9,6 +9,7 @@ let
   palette = import ./palette.nix;
   # 使うテーマ（theme.nix）。色は palette、各ツールのテーマの名前（ghostty・bat・btop・k9s）はここから取る
   theme = import ./theme.nix;
+  codexThemeFile = ./bat + "/${theme.bat}.tmTheme";
   # ファイルの種類のアイコン（絵と色）。Neovim の nvim-material-icon から取り出したもので、eza・yazi・lazygit を同じにそろえる
   # 作り直すとき: Neovim で require("nvim-web-devicons") の get_icons_by_filename / get_icons_by_extension を JSON にする
   fileIcons = lib.importJSON ./icons/material.json;
@@ -508,6 +509,12 @@ in
       minus-emph-style = "syntax ${palette.diff_delete_emph}";
     };
   };
+  home.file.".codex/themes/nix-config.tmTheme" = lib.mkIf (builtins.pathExists codexThemeFile) {
+    source = codexThemeFile;
+  };
+  # Codex の入力欄と送信済みの発言の色（~/.codex/themes/nix-config-prompt）は、Claude Code のテーマと一緒に
+  # Neovim の色から作る（nvim/lua/claude_theme.lua。theme コマンドが書き出す）
+
   # delta は構文の色を bat の配色から取る。テーマ（theme.nix の bat）は、ほとんど bat に最初から入っているもの
   programs.bat = {
     enable = true;
@@ -551,6 +558,7 @@ in
     };
     # tree コマンドの別名はやめ、ツリー表示は eza にまとめる
     shellAliases = {
+      codex = lib.mkIf (builtins.pathExists codexThemeFile) "codex -c 'tui.theme=\"nix-config\"'";
       ll = "eza -lah";
       lt = "eza --tree --level=2";
       lt3 = "eza --tree --level=3";
@@ -1022,6 +1030,10 @@ in
       # Claude Code を tmux の中でもフルカラーで表示させる（home.sessionVariables にもあるが、tmux の新しいタブには
       # シェルの設定が読み直されずに届かないことがあるので、tmux からも渡す）
       set-environment -g CLAUDE_CODE_TMUX_TRUECOLOR 1
+      # Ctrl-H/J/K/L（vim-tmux-navigator）の「このペインで Neovim が動いているか」の判定から、画面を持たない裏の Neovim
+      # （Codex の色分けなどが --headless や --server で起動する）を外す。外さないと、Codex のペインで Ctrl-H が Codex に渡ってしまう
+      # vim-tmux-navigator の判定（@vim_navigator_check）を差しかえる。ps の comm ではなく args を見て、--headless と --server を含む行を先に除く
+      set -g @vim_navigator_check "ps -o state= -o args= -t '#{pane_tty}' | grep -v -e '--headless' -e '--server' | grep -iqE '^[^TXZ ]+ +@vim_navigator_pattern( |$)'"
       # tmux 3.8 から、ポップアップ（sesh の画面など）とメニューの標準の背景が灰色になった。前と同じ（背景なし）に戻す
       set -g popup-style default
       set -g popup-border-style default
@@ -1072,10 +1084,18 @@ in
     plugins = [
       (pkgs.vimPlugins.nvim-treesitter.withPlugins (
         p: with p; [
+          astro
           bash
+          cpp
           css
+          diff
+          dockerfile
+          git_rebase
+          gitcommit
+          graphql
           html
           javascript
+          jsdoc
           json
           lua
           markdown
@@ -1083,10 +1103,17 @@ in
           nix
           python
           regex # noice がコマンド入力の色付けに使う
+          rust
+          scss
+          sql
+          svelte
+          toml
           tsx
           typescript
           vim
           vimdoc
+          vue
+          yaml
         ]
       ))
       # 補完。あいまい検索の部品（Rust）のコンパイル済みのものが要るので、vim.pack ではなく Nix で入れる
@@ -1190,6 +1217,8 @@ in
     pkgs.macism
     # ターミナルで使う AI のコーディング道具（メインは Claude Code。試しに使う用）
     pkgs.opencode
+    # OpenAI の Codex CLI（ChatGPT のプランで使える。前は Homebrew の cask だったが、中身が消えて動かなくなっていたので Nix にした）
+    pkgs.codex
   ];
   # ユーザーの世代（~/.local/state/nix/profiles）の掃除。Mac 全体の掃除（darwin.nix の nix.gc）は root で動き、ここまで届かない
   # home-manager の nix.gc は Mac だと options を1つの引数で渡してしまい、nix-collect-garbage が受け付けないので、自分で書く

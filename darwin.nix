@@ -123,7 +123,6 @@
     ];
     # 2026-10-12 時点で入っていたものをそのまま宣言した
     casks = [
-      "codex"
       "font-maple-mono-nf"
       "font-maple-mono-nf-cn"
       "font-moralerspace"

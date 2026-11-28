@@ -16,6 +16,11 @@
 if vim.fn.executable("macism") ~= 1 then
   return
 end
+-- 画面を持たない裏の Neovim（Codex の色分けなどが --headless で起動する）では何もしない。
+-- これが動くと、ほかのアプリで日本語を打とうとしても英字に戻されてしまう
+if vim.tbl_contains(vim.v.argv, "--headless") then
+  return
+end
 
 local ABC = "com.apple.keylayout.ABC"
 

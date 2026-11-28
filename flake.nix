@@ -24,6 +24,60 @@
         {
           nixpkgs.overlays = [
             (final: prev: {
+              # Codex の入力欄と送信済みの発言にも、テーマの配色を当てる。どのテーマでも同じ書きかえにして、
+              # 色は ~/.codex/themes/nix-config-prompt（Claude Code のテーマと一緒に Neovim の色から作る。「文字の色 背景の色」）から読む。
+              # なのでテーマを切りかえても Codex の組み立て直しは起きない（起きるのは Codex の版が変わったときだけ）
+              codex = prev.codex.overrideAttrs (old: {
+                postPatch = (old.postPatch or "") + ''
+                  substituteInPlace tui/src/style.rs \
+                    --replace-fail 'pub fn user_message_style() -> Style {' 'pub fn user_message_style() -> Style {
+                      if let Some(style) = nix_prompt_style() {
+                          return style;
+                      }' \
+                    --replace-fail 'pub(crate) fn history_prompt_style() -> Style {' 'fn nix_prompt_colors() -> Option<((u8, u8, u8), (u8, u8, u8))> {
+                      static COLORS: std::sync::OnceLock<Option<((u8, u8, u8), (u8, u8, u8))>> = std::sync::OnceLock::new();
+                      *COLORS.get_or_init(|| {
+                          let home = std::env::var_os("HOME")?;
+                          let path = std::path::Path::new(&home).join(".codex/themes/nix-config-prompt");
+                          let text = std::fs::read_to_string(path).ok()?;
+                          let mut parts = text.split_whitespace().map(|hex| {
+                              let hex = hex.trim_start_matches("#");
+                              if hex.len() != 6 {
+                                  return None;
+                              }
+                              let byte = |i: usize| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok();
+                              Some((byte(0)?, byte(2)?, byte(4)?))
+                          });
+                          Some((parts.next()??, parts.next()??))
+                      })
+                  }
+
+                  fn nix_prompt_style() -> Option<Style> {
+                      let (fg, bg) = nix_prompt_colors()?;
+                      match effective_stdout_color_level() {
+                          StdoutColorLevel::TrueColor | StdoutColorLevel::Ansi256 => {
+                              Some(Style::default().fg(best_color(fg)).bg(best_color(bg)))
+                          }
+                          StdoutColorLevel::Ansi16 | StdoutColorLevel::Unknown => None,
+                      }
+                  }
+
+                  pub(crate) fn history_prompt_style() -> Style {
+                      if let Some(style) = nix_prompt_style() {
+                          return style;
+                      }'
+
+                  cp ${./codex/neovim_highlight.rs} tui/src/markdown_render/neovim_highlight.rs
+                  cp ${./codex/neovim-highlight.lua} tui/src/markdown_render/neovim-highlight.lua
+                  substituteInPlace tui/src/markdown_render.rs \
+                    --replace-fail 'mod mermaid;' 'mod mermaid;
+                  mod neovim_highlight;' \
+                    --replace-fail 'None => highlight_code_to_lines(&code, &lang),' \
+                      'None => neovim_highlight::highlight(&code, &lang)
+                          .unwrap_or_else(|| highlight_code_to_lines(&code, &lang)),'
+                '';
+              });
+
               # master は 2.4.1 なので、本家の最新 2.4.2 に上げて自分で組み立てる
               opencode =
                 nixpkgs-master.legacyPackages.${prev.stdenv.hostPlatform.system}.opencode.overrideAttrs
