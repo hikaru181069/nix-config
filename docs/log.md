@@ -5,6 +5,31 @@ Nix で開発環境を作り直す作業の記録。新しいものが上。
 
 ---
 
+## 2026-11-28
+
+### 更新で yabai と skhd が動かなくなったのを直した
+
+- nixpkgs の更新で yabai と skhd の置き場所（/nix/store/…）が変わり、mac が別のアプリとみなしてアクセシビリティの許可が外れた
+- 一覧のスイッチを押すと画面が固まった。yabai・skhd・Hammerspoon が動いている間に押すと固まる。全部止めてから押したら固まらなかった
+- Ghostty の中から手で起動すると Ghostty の許可で動いてしまうので、確かめるときは launchd から起動する
+- 直し: yabai と skhd を ~/.local/libexec/stable/ にコピーして、launchd はそこから起動する（home.activation.stableAccessibilityBins）。コピーし直すのはバージョンが上がったときだけなので、ふつうの更新では許可は外れない
+- バージョンが上がって許可のし直しが要るときの手順: yabai・skhd・Hammerspoon を止める → `launchctl submit -l tmp.grant.yabai -- ~/.local/libexec/stable/yabai` で一瞬動かして一覧に登録させ、`launchctl remove` で止める（skhd も同じ）→ 一覧でオンにする → 起動する
+
+### tmux のユーザー名が空になったのを直した
+
+- nixpkgs の更新で tmux が 3.8 になり、バーの #(…)（コマンドの結果を出す書き方）が何も出さなくなった（echo でも空）。ユーザー名は #(whoami) だったので、Nix の config.home.username を直接書くようにした
+- tmux 3.8 から、ポップアップ（sesh の画面）とメニューの標準の背景が灰色（themedarkgrey）になった。popup-style などに default を書いて前の見た目に戻した
+- ほかにも tmux 3.8 で標準の色が変わったもの（コピーモードの検索・一覧 Ctrl-A w の枠・ペイン番号 Ctrl-A q・時計 Ctrl-A t・あまった部分を埋める fill-character・メニューで選んだ行）を、テーマの色か背景なしにそろえた
+- tmux 3.8 から、今のタブの標準の見た目（window-status-current-style）が下線（underscore）になり、今のタブに下線が出た。default を書いて消した
+
+### nixpkgs を新しくした（opencode 1.18.34 → 2.3.0）
+
+- opencode が古かったので、`nix flake update nixpkgs` で nixpkgs を 2026-10-07 → 2026-11-22 のものにした（ユーザーの希望。opencode だけでなく、nixpkgs から入れているもの全部が新しくなる）
+- 版が変わったパッケージは 157 個。主なもの: opencode 2.3.0、neovim 0.12.6、tmux 3.8、nix 2.35.6、nh 4.5.0、git 2.56.0、atuin 18.24.8
+- nh 4.5.0 は進み具合の表示を自分で持つようになり、nix-output-monitor が要らなくなった（一覧から消えるが問題ない）
+- opencode 2.3.0 は出来上がったものが配られておらず、このパソコンで組み立てた（10分ほどかかった）
+- 確認: ビルドが通ること、新しい opencode が起動し、OpenAI のログインがそのまま使えて、モデル一覧が出ることを確かめた。反映（`rebuild`）はユーザーが行う
+
 ## 2026-11-26
 
 ### 選んでいない系・休んでいるアイコンを、全テーマで 45% 暗くした（sora に合わせた）

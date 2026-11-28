@@ -979,7 +979,7 @@ in
       # 区切りの三角の一部は、旧環境と同じくブロックより1段明るい色にする（prefix 中の三角・ユーザー名の右端）
       # 灰色のブロック（ユーザー名・今のタブ）は、ブロック・三角・中の文字とも block_fg〜（palette.nix。fg〜をバーの地に寄せて暗くした色）
       # セッション名は斜体（bufferline の選んでいるタブと同じ。右端のホスト名も）。ユーザー名の前で斜体を戻す
-      set -g status-left "#[fg=#{?client_prefix,${p.bg_bar},${p.text_fg_dim}},bg=#{?client_prefix,${p.cyan},${p.bg_bar}},bold,italics] #S ${claudeWaiting}#[fg=#{?client_prefix,${p.cyan},${p.bg_bar}},bg=${p.block_fg_dim},nobold,noitalics]${r}#[fg=${p.bg_bar},bg=${p.block_fg_dim},bold] #(whoami) #[fg=${p.block_fg_dim},bg=${p.bg_bar},nobold]${r}"
+      set -g status-left "#[fg=#{?client_prefix,${p.bg_bar},${p.text_fg_dim}},bg=#{?client_prefix,${p.cyan},${p.bg_bar}},bold,italics] #S ${claudeWaiting}#[fg=#{?client_prefix,${p.cyan},${p.bg_bar}},bg=${p.block_fg_dim},nobold,noitalics]${r}#[fg=${p.bg_bar},bg=${p.block_fg_dim},bold] ${config.home.username} #[fg=${p.block_fg_dim},bg=${p.bg_bar},nobold]${r}"
       # 右: 虹色の三角とホスト名
       set -g status-right "${tmuxState}${rainbowArrows}#[fg=${p.text_fg_dim},bg=${p.bg_bar},bold,italics] #h "
 
@@ -987,6 +987,28 @@ in
       setw -g window-status-separator ""
       setw -g window-status-style "fg=${p.text_comment},bg=${p.bg_bar}"
       setw -g window-status-activity-style "underscore,fg=${p.text_comment},bg=${p.bg_bar}"
+      # 今のタブの見た目は window-status-current-format で全部決めるので、ほかの飾りは付けない（tmux 3.8 から標準が下線になった）
+      setw -g window-status-current-style default
+      # tmux 3.8 から、ポップアップ（sesh の画面など）とメニューの標準の背景が灰色になった。前と同じ（背景なし）に戻す
+      set -g popup-style default
+      set -g popup-border-style default
+      set -g menu-style default
+      set -g menu-border-style default
+      set -g menu-selected-style "fg=${p.bg},bg=${p.yellow}"
+      # tmux 3.8 で標準の色が変わったほかの画面も、テーマの色にそろえる
+      # コピーモードの検索（Neovim の検索と同じ search の色）・今いる検索結果・印を付けた所
+      setw -g copy-mode-match-style "fg=${p.fg},bg=${p.search}"
+      setw -g copy-mode-current-match-style "fg=${p.bg},bg=${p.yellow}"
+      setw -g copy-mode-mark-style "fg=${p.bg},bg=${p.red}"
+      # 一覧（Ctrl-A w）・ペイン番号（Ctrl-A q）の枠は背景なし。番号と時計（Ctrl-A t）はテーマの色
+      setw -g tree-mode-border-style default
+      setw -g tree-mode-preview-style "fg=#{?#{||:#{&&:#{pane_format},#{pane_active}},#{&&:#{window_format},#{window_active}}},${p.red},${p.blue}}"
+      set -g display-panes-border-style default
+      set -g display-panes-colour "${p.blue}"
+      set -g display-panes-active-colour "${p.red}"
+      setw -g clock-mode-colour "${p.blue}"
+      # 画面の大きさがちがう端末から見たときに、あまった部分を灰色で埋めない
+      setw -g fill-character ""
       setw -g window-status-format "#[fg=${p.bg_bar},bg=${p.bg_bar}]${r}#[default] #I #[fg=${p.block_comment}]${rThin}#[default] ${tmuxDir} ${claudeDot}#[fg=${p.bg_bar},bg=${p.bg_bar}]${r}"
       # 選んでいるウィンドウ: 番号の右の三角と右端の三角は、旧環境と同じくブロックより1段明るい色
       setw -g window-status-current-format "#[fg=${p.bg_bar},bg=${p.block_fg}]${r}#[fg=${p.block_fg_muted},bg=${p.block_fg}] #I #[fg=${p.block_fg_bright},bg=${p.block_fg_muted}]${r}#[fg=${p.block_fg_bright}] ${tmuxDir} ${claudeDot}#[fg=${p.block_comment},bg=${p.bg_bar}]${r}"
@@ -1157,12 +1179,28 @@ in
       StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/nix-gc-user.log";
     };
   };
+  # yabai と skhd は、mac のアクセシビリティの許可が要る。mac は置き場所で見分けるので、Nix の更新で
+  # /nix/store/… の名前が変わると許可が外れる（中身が同じバージョンでも）。なので、決まった場所にコピーして、そこから起動する。
+  # コピーし直すのは、バージョンが上がったときだけ（そのときは許可のし直しが要る。手順は docs/log.md の 2026-11-28）
+  home.activation.stableAccessibilityBins = lib.hm.dag.entryBefore [ "setupLaunchAgents" ] ''
+    dir="${config.home.homeDirectory}/.local/libexec/stable"
+    run mkdir -p "$dir"
+    for item in "yabai ${lib.getExe pkgs.yabai} ${pkgs.yabai.version}" "skhd ${lib.getExe pkgs.skhd} ${pkgs.skhd.version}"; do
+      set -- $item
+      if [ ! -x "$dir/$1" ] || [ "$(cat "$dir/$1.version" 2>/dev/null)" != "$3" ]; then
+        run install -m 755 "$2" "$dir/$1.new"
+        run mv -f "$dir/$1.new" "$dir/$1"
+        [ -n "''${DRY_RUN:-}" ] || echo "$3" > "$dir/$1.version"
+        echo "注意: $1 を $3 に更新した。アクセシビリティの許可をし直す必要がある（先に yabai・skhd・Hammerspoon を止めてからスイッチを押す）"
+      fi
+    done
+  '';
   launchd.agents.yabai = {
     enable = true;
     config = {
       # -c で設定を指定する（指定しないと旧環境の ~/.config/yabai/yabairc を読む）
       ProgramArguments = [
-        (lib.getExe pkgs.yabai)
+        "${config.home.homeDirectory}/.local/libexec/stable/yabai"
         "-c"
         "${config.home.homeDirectory}/nix-config/yabai/yabairc"
       ];
@@ -1183,7 +1221,7 @@ in
   services.skhd.enable = true;
   launchd.agents.skhd.config = {
     ProgramArguments = lib.mkForce [
-      (lib.getExe pkgs.skhd)
+      "${config.home.homeDirectory}/.local/libexec/stable/skhd"
       "-c"
       "${config.home.homeDirectory}/nix-config/skhd/skhdrc"
     ];
