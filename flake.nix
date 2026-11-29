@@ -28,7 +28,15 @@
               # 色は ~/.codex/themes/nix-config-prompt（Claude Code のテーマと一緒に Neovim の色から作る。「文字の色 背景の色」）から読む。
               # なのでテーマを切りかえても Codex の組み立て直しは起きない（起きるのは Codex の版が変わったときだけ）
               codex = prev.codex.overrideAttrs (old: {
+                # ステータスラインを Neovim と同じ見た目にして、いちばん下（tmux のバーのすぐ上）に置く。
+                # Ctrl-O の記録の画面でも同じものを出す。Fullscreen でも Ctrl-O で記録の画面を開く（codex/nix_statusline.rs）
+                patches = (old.patches or [ ]) ++ [
+                  ./codex/nix-statusline.patch
+                  # Ctrl-O の記録の画面の見出し（/ T R A N S C R I P T）とふだんの案内の3行を出さない
+                  ./codex/nix-transcript-header.patch
+                ];
                 postPatch = (old.postPatch or "") + ''
+                  cp ${./codex/nix_statusline.rs} tui/src/bottom_pane/nix_statusline.rs
                   substituteInPlace tui/src/style.rs \
                     --replace-fail 'pub fn user_message_style() -> Style {' 'pub fn user_message_style() -> Style {
                       if let Some(style) = nix_prompt_style() {

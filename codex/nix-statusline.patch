@@ -1,0 +1,143 @@
+--- a/tui/src/bottom_pane/mod.rs
++++ b/tui/src/bottom_pane/mod.rs
+@@ -99,6 +99,7 @@
+ mod status_line;
+ mod status_line_setup;
+ mod status_line_style;
++pub(crate) mod nix_statusline;
+ mod status_surface_preview;
+ mod title_setup;
+ pub(crate) mod user_verification;
+--- a/tui/src/bottom_pane/status_line_style.rs
++++ b/tui/src/bottom_pane/status_line_style.rs
+@@ -138,6 +138,10 @@
+     I: IntoIterator<Item = (StatusLineItem, String)>,
+     F: Fn(StatusLineAccent) -> Option<Style>,
+ {
++    let segments: Vec<(StatusLineItem, String)> = segments.into_iter().collect();
++    if let Some(line) = super::nix_statusline::build(&segments, pull_request_url) {
++        return Some(line);
++    }
+     let mut line = HyperlinkLine::default();
+     for (item, mut text) in segments {
+         // Paragraph skips control characters, so they must not enter this single row's link offsets.
+--- a/tui/src/bottom_pane/status_line.rs
++++ b/tui/src/bottom_pane/status_line.rs
+@@ -167,7 +167,8 @@
+     native: &CachedLayout<Box<HyperlinkLine>, Option<Vec<HyperlinkLine>>>,
+     bounds: Size,
+ ) -> Option<Ref<'_, [HyperlinkLine]>> {
+-    if bounds.height <= 1 {
++    // nix-config: Neovim と同じ見た目のときは、tmux のバーと同じく折り返さず1行にする（入りきらない分は「…」で切る）
++    if bounds.height <= 1 || super::nix_statusline::colors().is_some() {
+         return None;
+     }
+     // Reuse the same wrapped prefix across small height changes.
+@@ -188,12 +189,24 @@
+     focus: StatusLineFocus,
+     more_rows: bool,
+ ) {
++    // nix-config: Neovim と同じ見た目のときは、行全体を左端から右端までバーの地の色で塗る
++    if focus == StatusLineFocus::Focused
++        && let Some(colors) = super::nix_statusline::colors()
++    {
++        buf.set_style(area, Style::default().bg(colors.bar));
++    }
+     let mut line = Cow::Borrowed(line);
+     let width = usize::from(area.width);
+     if more_rows || line.width() > width {
+         let line = line.to_mut();
+-        line.line = truncate_line_with_ellipsis(std::mem::take(&mut line.line), width);
+-        line.clip_hyperlinks_to_width(line.width().saturating_sub(1));
++        // nix-config: Neovim と同じ見た目のときは、tmux のバーと同じく並びの左側を切って「<」を出す
++        if let Some(cut) = super::nix_statusline::truncate_left(&line.line, width) {
++            line.line = cut;
++            line.hyperlinks.clear();
++        } else {
++            line.line = truncate_line_with_ellipsis(std::mem::take(&mut line.line), width);
++            line.clip_hyperlinks_to_width(line.width().saturating_sub(1));
++        }
+     }
+     if focus == StatusLineFocus::Unfocused {
+         let line = line.to_mut();
+--- a/tui/src/bottom_pane/chat_composer/composer_layout.rs
++++ b/tui/src/bottom_pane/chat_composer/composer_layout.rs
+@@ -66,6 +66,14 @@
+     }
+ 
+     pub(crate) fn status_area(&self, area: Rect) -> Rect {
++        // nix-config: Neovim と同じ見た目のときは、いちばん下（tmux のバーのすぐ上）に、左右の余白なしで置く
++        if crate::bottom_pane::nix_statusline::colors().is_some() {
++            return Rect {
++                y: area.bottom().saturating_sub(self.status).max(area.y),
++                height: self.status,
++                ..area
++            };
++        }
+         inset_footer_hint_area(Rect {
+             y: area.bottom().saturating_sub(self.height()).max(area.y),
+             height: self.status,
+@@ -151,7 +159,9 @@
+             .areas(area);
+             (composer, popup, popup)
+         };
+-        footer_rect.y = footer_rect.y.saturating_add(status.height);
++        if crate::bottom_pane::nix_statusline::colors().is_none() {
++            footer_rect.y = footer_rect.y.saturating_add(status.height);
++        }
+         // Keep the draft visible when clipped.
+         let voice_rows = voice_rows * u16::from(composer_rect.height >= voice_rows + 3);
+         let mut textarea_rect = composer_rect.inset(Insets::tlbr(
+--- a/tui/src/bottom_pane/chat_composer/status_surface.rs
++++ b/tui/src/bottom_pane/chat_composer/status_surface.rs
+@@ -17,6 +17,10 @@
+             self.effort_status_line_transition = None;
+         }
+         *self.footer.labeled_status_line.get_mut() = None;
++        // nix-config: 記録の画面でも同じステータスラインを出すために覚えておく
++        if let Some(native) = status_line.as_ref().and_then(StatusLine::as_native) {
++            crate::bottom_pane::nix_statusline::remember(&native.line);
++        }
+         self.footer.status_line_value = status_line;
+         true
+     }
+--- a/tui/src/pager_overlay/transcript.rs
++++ b/tui/src/pager_overlay/transcript.rs
+@@ -74,12 +74,24 @@
+     }
+ 
+     pub(crate) fn render(&mut self, area: Rect, buf: &mut Buffer) {
++        // nix-config: ふだんの画面と同じく、いちばん下にステータスラインを出す
++        let (area, nix_status_row) = crate::bottom_pane::nix_statusline::split_status_row(area);
++        if let Some(row) = nix_status_row {
++            crate::bottom_pane::nix_statusline::render_remembered(row, buf);
++        }
+         Clear.render(area, buf);
+         let browsing = self.browsing_footer.is_some()
+             && !self.pending_select_mode
+             && !self.view.has_active_interaction()
+             && self.view.history != TranscriptHistoryState::Failed;
+-        let chrome_height = if browsing { 2 } else { 5 };
++        // nix-config: いちばん下にステータスラインを出すときは、元の下の1行の余白を取らない（すき間を作らない）
++        let chrome_height = if browsing {
++            2
++        } else if nix_status_row.is_some() {
++            4
++        } else {
++            5
++        };
+         let content_height = area.height.saturating_sub(chrome_height);
+         self.content_area = Rect::new(
+             area.x,
+--- a/tui/src/app_backtrack.rs
++++ b/tui/src/app_backtrack.rs
+@@ -191,7 +191,8 @@
+ 
+     /// Show detailed history in the owned viewport or the inline session's transcript overlay.
+     pub(crate) fn open_transcript_overlay(&mut self, tui: &mut tui::Tui) {
+-        if tui.is_owned_screen() {
++        // nix-config: Fullscreen でも、Ctrl-O で Claude Code と同じ記録の画面（j/k でスクロール）を開く
++        if tui.is_owned_screen() && crate::bottom_pane::nix_statusline::colors().is_none() {
+             if self.scrollback_has_older_history
+                 && !self.transcript_view.history.has_unloaded_history()
+             {

@@ -1,0 +1,58 @@
+--- a/tui/src/pager_overlay/transcript.rs
++++ b/tui/src/pager_overlay/transcript.rs
+@@ -85,17 +85,20 @@
+             && !self.view.has_active_interaction()
+             && self.view.history != TranscriptHistoryState::Failed;
+         // nix-config: いちばん下にステータスラインを出すときは、元の下の1行の余白を取らない（すき間を作らない）
+-        let chrome_height = if browsing {
+-            2
+-        } else if nix_status_row.is_some() {
+-            4
+-        } else {
+-            5
++        // nix-config: Neovim の見た目のときは、上の見出しの行（/ T R A N S C R I P T）も出さない
++        let nix_look = nix_status_row.is_some();
++        let chrome_height = match (browsing, nix_look) {
++            (true, false) => 2,
++            (true, true) => 1,
++            (false, false) => 5,
++            // ふだんの案内の3行（⌃space select・k/j to scroll・q close）も出さない。検索中・選択中・お知らせがあるときだけ3行使う
++            (false, true) if self.view.has_active_interaction() || self.notice.is_some() => 3,
++            (false, true) => 0,
+         };
+         let content_height = area.height.saturating_sub(chrome_height);
+         self.content_area = Rect::new(
+             area.x,
+-            area.y.saturating_add(/*rhs*/ 1),
++            area.y.saturating_add(/*rhs*/ u16::from(!nix_look)),
+             area.width,
+             content_height,
+         );
+@@ -112,11 +115,13 @@
+             self.view.ensure_entry_visible(&self.cells, index);
+             self.view.render(self.content_area, buf, &self.cells);
+         }
+-        let header = Rect::new(area.x, area.y, area.width, area.height.min(/*other*/ 1));
+-        Span::from("/ ".repeat(area.width as usize / 2))
+-            .dim()
+-            .render(header, buf);
+-        "/ T R A N S C R I P T".dim().render(header, buf);
++        if !nix_look {
++            let header = Rect::new(area.x, area.y, area.width, area.height.min(/*other*/ 1));
++            Span::from("/ ".repeat(area.width as usize / 2))
++                .dim()
++                .render(header, buf);
++            "/ T R A N S C R I P T".dim().render(header, buf);
++        }
+         let status = Rect::new(
+             area.x,
+             self.content_area.bottom(),
+@@ -156,6 +161,8 @@
+                 Rect::new(status.x, status.y, status.width, /*height*/ 3).intersection(area),
+                 buf,
+             );
++        } else if nix_look && self.notice.is_none() {
++            // nix-config: ふだんの案内は出さない
+         } else {
+             if let Some(notice) = &self.notice {
+                 Line::from(notice.as_str()).dim().render(status, buf);

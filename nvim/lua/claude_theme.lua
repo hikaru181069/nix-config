@@ -46,8 +46,9 @@ function M.write(path)
     diffRemovedDimmed = color("CursorLine", "bg"),
     diffAddedWord = p.diff_add_emph,
     diffRemovedWord = p.diff_delete_emph,
-    -- 説明に載っていない色。最後に送ったメッセージの帯などに使われていて、標準は青緑
-    background = color("CursorLine", "bg"),
+    -- 説明に載っていない色。名前は background だが、背景ではなく「裏で動いている作業」（「2 shells」など）の文字の色。
+    -- 標準は青緑で、目立たせるための色なので、Neovim の Special にする
+    background = color("Special", "fg"),
     userMessageBackground = color("CursorLine", "bg"),
     userMessageBackgroundHover = color("CursorLine", "bg"),
     bashMessageBackgroundColor = color("CursorLine", "bg"),
@@ -71,6 +72,17 @@ function M.write(path)
   vim.fn.mkdir(vim.fn.fnamemodify(codex, ":h"), "p")
   vim.fn.writefile({ overrides.text .. " " .. overrides.userMessageBackground }, codex .. ".tmp")
   os.rename(codex .. ".tmp", codex)
+  -- Codex のステータスラインの色（flake.nix で書きかえた Codex が読む。codex/nix_statusline.rs）
+  -- Neovim のステータスライン（nvim/lua/statusline.lua）と同じパレットの色: 地 bg_bar、左端のかたまり block_fg_dim、
+  -- 文字 text_fg_dim、細い区切り block_comment
+  local status = vim.fn.expand("~/.codex/themes/nix-config-statusline")
+  vim.fn.writefile({
+    "bar " .. p.bg_bar,
+    "block " .. p.block_fg_dim,
+    "text " .. p.text_fg_dim,
+    "sep " .. p.block_comment,
+  }, status .. ".tmp")
+  os.rename(status .. ".tmp", status)
 end
 
 return M

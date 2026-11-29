@@ -7,6 +7,27 @@ Nix で開発環境を作り直す作業の記録。新しいものが上。
 
 ## 2026-11-29
 
+### Codex のステータスラインを Neovim と同じ見た目にした
+
+- 頼まれたこと: 1. tmux のバーのすぐ上にすき間なく出す 2. Neovim のステータスラインと同じ見た目（三角の区切り） 3. Ctrl-O の記録の画面でも同じく出す
+- codex/nix_statusline.rs（新しいファイル）と codex/nix-statusline.patch（7つのファイル・9か所の入口）。flake.nix の codex の overrideAttrs で当てる
+- 形: 1つ目の項目を左端のかたまり（地 block_fg_dim・文字 bg_bar・太字）＋三角、残りは text_fg_dim の文字を細い区切り（block_comment）でつなぐ。行全体を bg_bar で左端から右端まで塗る。いつも1行で、入りきらないときは tmux と同じく、並びの左側を切って「<」を出す
+- 色は ~/.codex/themes/nix-config-statusline（claude_theme.lua が Neovim のパレットから書き出す）。ファイルが無いときは Codex の元の描き方
+- 並び: 元は下から「案内の行・ステータスライン」だったのを入れかえて、ステータスラインをいちばん下にした
+- Scrollback の設定だと、入力欄とステータスラインが会話のすぐ下についてくるので、会話が短いと下が空く。Fullscreen に戻し（~/.codex/config.toml の fullscreen_transcript = false を消した）、Fullscreen でも Ctrl-O で記録の画面が開くように app_backtrack.rs の分かれ道を書きかえた
+- ~/.codex/config.toml の tui.status_line は model-with-reasoning・current-dir・task-progress・five-hour-limit・weekly-limit
+- 作業は ~/codex-dev（Nix と同じ書きかえを当てたソース）で cargo build して、tmux から画面を読んで確かめた。差分は、元の tui のソースと比べて作った
+- 気をつけること: nix develop --unpack は、今いるフォルダではなく flake のフォルダ（nix-config）にソースを出す
+- 記録の画面の見出し（/ T R A N S C R I P T）と、ふだんの案内の3行（⌃space select・k/j to scroll・q close。検索中・選択中・お知らせのときは残す）を消す書きかえを、codex/nix-transcript-header.patch にして、flake.nix の patches に足した（nix-statusline.patch のあとに当てる）（まだ flake.nix から当てていない）。組み立てが重いので、次に nixpkgs を更新して Codex の組み立てがどのみち走るときに、patches に足す（nix-statusline.patch のあとに当てる）
+
+### Codex の会話の記録のキーを Claude Code の Ctrl-O に合わせた
+
+- ~/.codex/config.toml に [tui.keymap.global]・[tui.keymap.pager] を足した（Nix の外のファイル。元は ~/.codex/config.toml.bak-keymap）。Ctrl-O で記録を開閉、j/k・g/G・Ctrl-u/d・Ctrl-b/f・/ など
+- Ctrl-O は Codex の標準ではコピーのキーなので、コピーのキーは外した（/copy で使う）。Esc は「Esc を2回で最後のメッセージを書き直す」が使っているので、閉じるキーは q だけ
+- 最初は Ctrl-O を open_transcript にしたが、全画面（Fullscreen）モードの open_transcript は表示を「くわしい表示」に切りかえるだけで、j/k は効かなかった（ソースの app_backtrack.rs で確認）
+- 全画面モードで vim のキー（hjkl・w/b/e・0/$・g/G・v・/・Ctrl-u/d/b/f）が効くのは「選択モード」（select_transcript）。Ctrl-O を select_transcript にした。押すと画面の下に「arrows/hjkl/w/b/e move · 0/$/g/G ends · v/space/V mark · / find · enter/q/esc close」と出ることを確かめた
+- pager の close_transcript = ctrl-o は select_transcript とぶつかって Codex が起動しなくなったので消した。キーがぶつかると Codex は起動しないので、変えたら必ず起動を確かめる
+
 ### Codex で Ctrl-H と日本語入力が使えなくなったのを直した
 
 - Codex の会話が、コードの色分けを Neovim に任せる書きかえを入れた（codex/neovim_highlight.rs）。Codex は裏で nvim --headless --listen を起動し、ふだんの Neovim の設定を全部読みこむ
@@ -38,7 +59,7 @@ Nix で開発環境を作り直す作業の記録。新しいものが上。
 - テーマを dark-ansi にした（~/.claude/settings.json の theme）。ターミナル（Ghostty）の色をそのまま使うので、theme コマンドで切りかえた色に合う
 - さらに、色を自分で決めるテーマ（~/.claude/themes/nix.json。settings.json の theme は "custom:nix"）を作った。最初はパレットから Nix で作ったが、Neovim の色（sora はパレットと少しちがう）と同じにしたいという希望で、Neovim の実際の色から作るようにした（nvim/lua/claude_theme.lua）。theme コマンドが切りかえのあとに nvim --headless で書き出す。割り当て: 文字 Normal、薄い文字 Comment、細い線 LineNr、枠 FloatBorder、目立たせる色 Title、成功・注意・エラーは診断の色、差分 DiffAdd/DiffDelete、自分のメッセージの背景 CursorLine、選んだところ Visual
 - 自分のメッセージの帯の色がテーマどおりにならなかった（#171a24 が青緑、#283448 がグレー #5f5f5f に）。原因は Claude Code が tmux の中では 256色で表示していたこと。CLAUDE_CODE_TMUX_TRUECOLOR=1 を home.sessionVariables に足した（Claude Code の中身を調べて見つけた、説明に載っていない設定）
-- 説明に載っていない色の名前 background（標準は青緑）もある。claude_theme.lua で CursorLine にしている
+- 説明に載っていない色の名前 background（標準は青緑）もある。最初は背景の色だと思って CursorLine にしたが、実際は「裏で動いている作業」（「2 shells」など）の文字の色で、背景ととけこんで見えなくなった。目立たせる色なので Neovim の Special にした
 - 下のステータスラインも作ってみたが、見た目の世界観に合わなかったので消した（Claude Code はステータスラインの中身しか変えられず、位置や案内の行は変えられない）
 - そのあと、使った量だけを薄い文字（comment）で出すステータスラインを作り直した（home.nix の claude-statusline）。`ctx 29% 290k · 5h 75% · 7d 36%` のように、記憶の枠・5時間の枠・1週間の枠を出す。80% を超えたら黄、95% を超えたら赤。色はパレットではなく Claude Code のテーマのファイル（Neovim の色）から読むので、どのテーマでもほかの部分とそろう（inactive・warning・error）
 
