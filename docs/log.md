@@ -5,6 +5,27 @@ Nix で開発環境を作り直す作業の記録。新しいものが上。
 
 ---
 
+## 2026-12-03
+
+### フォントの Blex を消した
+
+- 使わないので、fonts.nix の blex と home.nix の pkgs.nerd-fonts.blex-mono を消した（今のフォントは lilex。Lilex は IBM Plex Mono に合字を足したもの、Blex は合字なしの IBM Plex Mono）
+
+### 日本語入りのフォントを3つ足した
+
+- PlemolJP（plemoljp）・UDEV Gothic（udev、合字あり）・HackGen（hackgen）。日本語も同じ形と幅でそろう
+- 英字の幅が 22px になる「35」版（英字:日本語 = 3:5）を選んだ。1:2 の版だと英字が細く（18.5px）なり、Ghostty の余白とシェーダーの計算（1文字 22px）とずれる
+- 寸法は fontTools で測った（Lilex を同じ方法で測り、前の値 1.3・1.314 と同じになるのを確かめた）。行の高さが 1.16〜1.18 倍と低いので、adjust 6 で 49px にした（Ghostty の行の高さは 37px × 倍率を四捨五入したもの。Lilex と JetBrains の値から割り出した）
+- Ghostty の日本語（2つ目のフォント）を、Maple Mono NF CN（中国語向けで漢字の形が中国式）から PlemolJP35 Console NF に変えた。英字は Lilex のまま
+- ただし maple のときだけは、日本語も同じ作り手の Maple Mono NF CN にした（fonts.nix の japanese。書かなければ PlemolJP）
+- jetbrains のときは、日本語を UDEV Gothic（JetBrains Mono + BIZ UDゴシック。日本語が JetBrains Mono に合わせてある）にした
+
+### 英字のフォントを5つ足した
+
+- geist（Geist Mono）・commit（Commit Mono）・monaspace（Monaspace Neon。Nerd Font 版は MonaspiceNe）・fira（Fira Code）・victor（Victor Mono）。日本語はどれも PlemolJP
+- 測った寸法（18.5pt）: Geist 幅 22.2px 行 48px、Commit 22.2px・41px、Monaspace 22.9px・46px、Fira 22.8px・46px、Victor 20.2px・52px
+- Victor は細いので、fonts.nix に adjustWidth（幅に足す分）を足して Ghostty の adjust-cell-width に渡し、2px 広げた。Monaspace と Fira は Ghostty が 22 と 23 のどちらに丸めるか分からないので、見てから直す
+
 ## 2026-11-29
 
 ### Codex のステータスラインを Neovim と同じ見た目にした

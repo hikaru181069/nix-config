@@ -1161,8 +1161,15 @@ in
     # ターミナル（Ghostty）のフォント
     pkgs.nerd-fonts.jetbrains-mono
     # font コマンドで選べるフォント（fonts.nix。Maple Mono は cask で入れている）
-    pkgs.nerd-fonts.blex-mono
     pkgs.nerd-fonts.lilex
+    pkgs.nerd-fonts.geist-mono
+    pkgs.nerd-fonts.commit-mono
+    pkgs.nerd-fonts.monaspace
+    pkgs.nerd-fonts.fira-code
+    pkgs.nerd-fonts.victor-mono
+    pkgs.plemoljp-nf
+    pkgs.udev-gothic-nf
+    pkgs.hackgen-nf-font
     # テーマを切り替える（theme 名前）
     theme-switch
     # tmux のセッションを選んで切り替える（prefix + s は sesh-pick を使う。標準のセッションの一覧の代わり）
@@ -1377,13 +1384,15 @@ in
     enable = true;
     package = null;
     settings = {
-      # 英字は font コマンドで選んだもの（fonts.nix）。日本語は Maple Mono CN に任せる
+      # 英字は font コマンドで選んだもの（fonts.nix）。日本語は fonts.nix の japanese（無ければ PlemolJP）に任せる（1つ目に無い文字だけ2つ目で出る）
+      # PlemolJP は IBM Plex Sans JP の日本語で、Lilex（IBM Plex Mono）と同じ仲間。前の Maple Mono CN は中国語向けで、漢字の形が中国式だった
       # 行の高さがどのフォントでも 49px になるよう、足りない分を足す（カーソルも同じだけ高くする）
       font-family = [
         font.family
-        "Maple Mono NF CN"
+        (font.japanese or "PlemolJP35 Console NF")
       ];
       adjust-cell-height = font.adjust;
+      adjust-cell-width = font.adjustWidth or 0;
       adjust-cursor-height = font.adjust;
       font-size = 18.5;
       window-width = 130;
