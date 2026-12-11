@@ -16,13 +16,13 @@
 			<key>settings</key>
 			<dict>
 				<key>background</key>
-				<string>#0c0a20</string>
+				<string>#07051a</string>
 				<key>foreground</key>
 				<string>#f2f3f7</string>
 				<key>caret</key>
 				<string>#ff2e97</string>
 				<key>lineHighlight</key>
-				<string>#1c1a2f</string>
+				<string>#171629</string>
 				<key>selection</key>
 				<string>#484f7d</string>
 				<key>findHighlight</key>

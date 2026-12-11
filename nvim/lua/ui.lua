@@ -54,10 +54,39 @@ require("bufferline").setup({
     always_show_bufferline = true,
     show_buffer_close_icons = false,
     show_close_icon = false,
+    -- タブページの番号は、bufferline のもの（区切りが斜めの三角）を出さず、右端に tmux の窓の一覧と同じ見た目で出す（custom_areas.right）
+    show_tab_indicators = false,
     -- 左端に余白と同じ暗い色のマスを1つ置く。Ghostty は左の余白を最初のマスの色で塗るので、ないと余白にタブの色の四角が出る
     custom_areas = {
       left = function()
         return { { text = " ", link = "BufferLineFill" } }
+      end,
+      -- タブページが2つ以上あるときだけ、番号を出す。今のタブページは灰色のブロックと三角（tmux の今のタブと同じ block_fg・block_fg_muted）、
+      -- ほかは番号だけ（tmux のほかのタブと同じ text_comment）で、間に細い区切り（block_comment）
+      -- 色は名前の付いた色（下の TabPage〜）を指す。bufferline は右の欄の色を「何番目か」ごとに1回だけ登録して上書きしないので、
+      -- 色を直接書くと、タブページの数が変わったときに番目と色がずれる（3 番が背景と同じ色になって見えなくなった）
+      right = function()
+        local tabs = vim.api.nvim_list_tabpages()
+        if #tabs < 2 then
+          return {}
+        end
+        local current = vim.api.nvim_get_current_tabpage()
+        local items = {}
+        for i, tab in ipairs(tabs) do
+          local nr = vim.api.nvim_tabpage_get_number(tab)
+          if tab == current then
+            table.insert(items, { text = "\u{e0b2}", link = "TabPageArrow" })
+            table.insert(items, { text = " " .. nr .. " ", link = "TabPageCurrent" })
+            table.insert(items, { text = "\u{e0b0}", link = "TabPageArrow" })
+          else
+            table.insert(items, { text = " " .. nr .. " ", link = "TabPageOther" })
+            if i < #tabs and tabs[i + 1] ~= current then
+              table.insert(items, { text = "\u{e0b3}", link = "TabPageSeparator" })
+            end
+          end
+        end
+        table.insert(items, { text = " ", link = "TabPageOther" })
+        return items
       end,
     },
     -- ファイルツリーを開いているときは、その上を空けて見出しを出す
@@ -66,6 +95,16 @@ require("bufferline").setup({
     },
   },
 })
+-- タブページの番号の色（上の custom_areas.right が使う。tmux の窓の一覧と同じ色の決まり）。テーマを読みこみ直しても消えないよう付け直す
+local function tabpage_colors()
+  vim.api.nvim_set_hl(0, "TabPageArrow", { fg = p.block_fg, bg = p.bg_bar })
+  vim.api.nvim_set_hl(0, "TabPageCurrent", { fg = p.block_fg_muted, bg = p.block_fg, bold = true })
+  vim.api.nvim_set_hl(0, "TabPageOther", { fg = p.text_comment, bg = p.bg_bar })
+  vim.api.nvim_set_hl(0, "TabPageSeparator", { fg = p.block_comment, bg = p.bg_bar })
+end
+tabpage_colors()
+vim.api.nvim_create_autocmd("ColorScheme", { callback = tabpage_colors })
+
 -- ほかのタブの、ファイルの種類のアイコン（色付き）を暗くする（palette.nix の tab_inactive_darken。0 なら何もしない）
 -- bufferline は種類ごとに BufferLineDevIcon<種類>（ほかのタブ用）と …Selected（選んでいるタブ用）を作るので、
 -- ほかのタブ用の色を、元の色からバーの地に寄せた色に置きかえる。新しい種類のファイルを開くと作られるので、そのたびに付け直す

@@ -1,5 +1,5 @@
 -- ステータスライン（lualine）
--- 左: モード | ブランチ | 変更行数 | ファイル名 | 診断　　右: ファイルの種類 | 位置（%）| 行:列
+-- 左: モード | ブランチ | ファイル名　　右: マクロの記録中 | 診断 | 変更行数 | ファイルの種類 | 位置（%）| 行:列
 local p = require("palette")
 
 -- バー全体の色（両端のブロック以外）。fg は細い区切りと、選んでいないウィンドウの文字の色
@@ -88,6 +88,11 @@ end
 local function has_filetype()
   return vim.bo.filetype ~= ""
 end
+-- マクロの記録中（q で記録しているとき）。noice を使うと、ふつう下に出る「recording @q」が出なくなるので、ここに出す（noice の説明書のすすめ）
+local function recording()
+  local reg = vim.fn.reg_recording()
+  return reg ~= "" and ("\u{f111} REC @" .. reg) or ""
+end
 
 -- Nerd Font の記号（見えない文字なので文字コードで書く）
 local RIGHT, RIGHT_THIN = "\u{e0b0}", "\u{e0b1}"
@@ -101,29 +106,43 @@ require("lualine").setup({
     theme = { normal = section, inactive = section },
     component_separators = "",
     section_separators = "",
-    globalstatus = false,
+    -- ステータスラインは画面のいちばん下に横幅いっぱいの1本だけにし、中身は今いるウィンドウのものに切りかえる（分割しても増えない）
+    globalstatus = true,
     -- ツリーと no-neck-pain の余白の下には出さない
     disabled_filetypes = { statusline = { "NvimTree", "no-neck-pain" } },
   },
   sections = {
     lualine_a = {
       block(function()
-        return (" %s "):format(current().name)
+        -- 日本語の入力（skkeleton）がオンなら、INS の横に今のモードを出す（あ・ア など。lua/skk.lua）
+        local skk = package.loaded["skk"] and package.loaded["skk"].mark() or ""
+        return (" %s "):format(current().name .. (skk ~= "" and " " .. skk or ""))
       end),
       arrow(RIGHT),
     },
     lualine_b = {
       text("branch"),
       separator(RIGHT_THIN, nil, has_branch),
-      text("diff", { source = git_diff, symbols = { added = "\u{f0fe} ", modified = "\u{f14b} ", removed = "\u{f146} " } }),
-      separator(RIGHT_THIN, nil, has_diff),
-      text("filename"),
-      separator(RIGHT_THIN, nil, has_diagnostics),
+      -- ファイル名は、1つ上のフォルダ名も付ける（server/src/index.ts と server/src/db/index.ts のように、同じ名前のファイルを見分けるため）
+      text("filename", { path = 4 }),
     },
-    lualine_c = { text("diagnostics") },
+    lualine_c = {},
     -- ファイルの種類のアイコンは種類ごとの色（タブの行やツリーのアイコンと同じ）。文字は fg_dim
     -- 右のかたまりの左端には区切りを置かない（tmux・sketchybar の右側と同じ）
-    lualine_x = { text("filetype") },
+    -- 左は「どこにいるか」（モード・ブランチ・ファイル名）、右は「今の状態」（記録中・問題・変更・種類・位置）
+    -- 問題（エラー・ヒント）を変更の行数より先に置く（今すぐ気にすべき情報なので）
+    lualine_x = {
+      { recording, color = { fg = p.red, bg = bar.bg, gui = "bold" }, padding = 1 },
+      text("diagnostics"),
+      separator(LEFT_THIN, nil, function()
+        return has_diagnostics() and has_diff()
+      end),
+      text("diff", { source = git_diff, symbols = { added = "\u{f0fe} ", modified = "\u{f14b} ", removed = "\u{f146} " } }),
+      separator(LEFT_THIN, nil, function()
+        return (has_diagnostics() or has_diff()) and has_filetype()
+      end),
+      text("filetype"),
+    },
     lualine_y = { separator(LEFT_THIN, 1, has_filetype) },
     lualine_z = {
       text("progress"),

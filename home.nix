@@ -20,6 +20,8 @@ let
   transparent = (import ./transparent.nix).on;
   # 半透明のときの Ghostty の背景の透け具合（1 は不透明）
   backgroundOpacity = (import ./transparent.nix).opacity;
+  # 半透明のときの、後ろ（壁紙など）のぼかしの強さ（0 でぼかさない。大きいほど強くぼける）
+  backgroundBlur = (import ./transparent.nix).blur;
   # Ghostty の色: テーマが Ghostty に入っていれば、その名前を使う。入っていなければ、palette の色を直接決める
   ghosttyColors =
     if theme.ghostty != null then
@@ -325,7 +327,7 @@ let
       echo "フォントを「''${name}」にしました。Ghostty は Cmd-Q で終了して開き直してください"
     '';
   };
-  # ターミナルの半透明を切り替える（`transparent on`・`transparent off`・`transparent 0.8`。`transparent` だけで今の状態）
+  # ターミナルの半透明を切り替える（`transparent on`・`transparent off`・`transparent 0.8`・`transparent blur 40`。`transparent` だけで今の状態）
   # transparent.nix を書き換え、今のテーマで theme コマンドを呼ぶ（rebuild と読み込み直し）。失敗したら元に戻す
   transparent-switch = pkgs.writeShellApplication {
     name = "transparent";
@@ -334,14 +336,25 @@ let
       file="$dir/transparent.nix"
       on=$(sed -n 's/^{ on = \([a-z]*\);.*/\1/p' "$file")
       opacity=$(sed -n 's/.*opacity = "\([0-9.]*\)".*/\1/p' "$file")
-      label() { if [ "$1" = true ]; then echo "半透明（$2）"; else echo "不透明"; fi; }
-      usage="使い方: transparent on / transparent off / transparent 0.8（0.1〜0.99。1 に近いほど透けない）"
+      blur=$(sed -n 's/.*blur = \([0-9]*\);.*/\1/p' "$file")
+      label() { if [ "$1" = true ]; then echo "半透明（透け具合 $2・ぼかし $3）"; else echo "不透明"; fi; }
+      usage="使い方: transparent on / transparent off / transparent 0.8（0.1〜0.99。1 に近いほど透けない） / transparent blur 40（0〜100。0 でぼかさない）"
+      new_blur=$blur
       case "''${1:-}" in
         on) new_on=true new_opacity=$opacity ;;
         off) new_on=false new_opacity=$opacity ;;
         0.[1-9] | 0.[1-9][0-9]) new_on=true new_opacity=$1 ;;
+        blur)
+          case "''${2:-}" in
+            [0-9] | [1-9][0-9] | 100) new_on=true new_opacity=$opacity new_blur=$2 ;;
+            *)
+              echo "$usage" >&2
+              exit 1
+              ;;
+          esac
+          ;;
         "")
-          echo "今は$(label "$on" "$opacity")です"
+          echo "今は$(label "$on" "$opacity" "$blur")です"
           echo "$usage"
           exit 0
           ;;
@@ -350,23 +363,23 @@ let
           exit 1
           ;;
       esac
-      if [ "$new_on $new_opacity" = "$on $opacity" ]; then
-        echo "もう$(label "$on" "$opacity")です"
+      if [ "$new_on $new_opacity $new_blur" = "$on $opacity $blur" ]; then
+        echo "もう$(label "$on" "$opacity" "$blur")です"
         exit 0
       fi
       write() {
-        printf '%s\n%s\n{ on = %s; opacity = "%s"; }\n' \
-          "# ターミナルを半透明にするか（on）と、その透け具合（opacity。1 に近いほど透けない）" \
-          "# \`transparent on\`・\`transparent off\`・\`transparent 0.8\` で書き換えて rebuild する（\`transparent\` だけで今の状態）" \
-          "$1" "$2" >"$file"
+        printf '%s\n%s\n{ on = %s; opacity = "%s"; blur = %s; }\n' \
+          "# ターミナルを半透明にするか（on）と、その透け具合（opacity。1 に近いほど透けない）、後ろのぼかしの強さ（blur。0 でぼかさない）" \
+          "# \`transparent on\`・\`transparent off\`・\`transparent 0.8\`・\`transparent blur 40\` で書き換えて rebuild する（\`transparent\` だけで今の状態）" \
+          "$1" "$2" "$3" >"$file"
       }
-      write "$new_on" "$new_opacity"
+      write "$new_on" "$new_opacity" "$new_blur"
       if ! theme "$(sed -n 's|^import ./themes/\(.*\)\.nix$|\1|p' "$dir/theme.nix")"; then
-        write "$on" "$opacity"
-        echo "$(label "$on" "$opacity")に戻しました" >&2
+        write "$on" "$opacity" "$blur"
+        echo "$(label "$on" "$opacity" "$blur")に戻しました" >&2
         exit 1
       fi
-      echo "$(label "$new_on" "$new_opacity")にしました。Ghostty を Cmd-Q で終了して開き直してください"
+      echo "$(label "$new_on" "$new_opacity" "$new_blur")にしました。Ghostty を Cmd-Q で終了して開き直してください"
       if [ "$new_on" != "$on" ]; then echo "Neovim も開き直してください"; fi
     '';
   };
@@ -591,6 +604,62 @@ in
         fi
         # キーチェーンに保存したパスフレーズで SSH 鍵を ssh-agent に読み込む（コミット署名に必要）
         /usr/bin/ssh-add --apple-load-keychain -q 2>/dev/null
+      ''
+      ''
+        # 時間のかかるコマンドのあいだ、Ghostty の窓のいちばん上に、左から右へ伸びる線を流す（進み具合の合図 OSC 9;4。Neovim・Claude Code と同じしくみ）
+        # rebuild・theme・transparent はすぐ、ほかのコマンドは 10 秒たっても終わらなければ流し始める。終わったら消す。10 秒以上かかって失敗したら 2 秒だけ赤い線
+        # 開いたまま使う道具（Neovim・Claude Code など）は、ずっと流れてしまうので対象から外す
+        # tmux の中では、tmux が表示している Ghostty の画面（client_tty）に直接送る（tmux を通すと届かないことがある）
+        _progress_file="''${TMPDIR:-/tmp}/zsh-progress-$$"
+        _progress_start=0
+        _progress_tty() {
+          if [[ -n $TMUX ]]; then tmux display -p '#{client_tty}' 2>/dev/null; else print -r -- $TTY; fi
+        }
+        _progress_send() {
+          local t=$(_progress_tty)
+          [[ -w $t ]] && printf '\e]9;4;%s\e\\' "$1" > $t
+        }
+        _progress_stop() {
+          [[ -f $_progress_file ]] || return 1
+          # 対話のシェルの子ども（サブシェル）は、ふつうの「止まって」（TERM）を無視するので、無視できない KILL で止める
+        kill -KILL $(<$_progress_file) 2>/dev/null
+          rm -f $_progress_file
+        }
+        # 起動したとき: rebuild の最後の exec zsh でシェルが入れかわる前に流し始めた線が残っていたら、止めて消す（入れかわってもプロセスの番号 $$ は同じ）
+        _progress_stop && _progress_send 0
+        _progress_preexec() {
+          _progress_start=$EPOCHSECONDS
+          local cmd=''${''${(z)1}[1]}
+          case $cmd in
+            nvim|vim|vi|claude|codex|opencode|lazygit|lazydocker|btop|htop|top|ssh|tmux|man|less|more|fzf|sesh|yazi|watch|tail|astroterm|tetris) return ;;
+          esac
+          local delay=10
+          [[ $cmd == (rebuild|theme|transparent) ]] && delay=0
+          local t=$(_progress_tty)
+          [[ -w $t ]] || return
+          (
+            sleep $delay
+            while true; do
+              for p in {0..100..4}; do printf '\e]9;4;1;%d\e\\' $p > $t; sleep 0.03; done
+            done
+          ) &!
+          print -r -- $! > $_progress_file
+        }
+        _progress_precmd() {
+          local st=$?
+          if _progress_stop; then
+            if (( st != 0 && EPOCHSECONDS - _progress_start >= 10 )); then
+              local t=$(_progress_tty)
+              [[ -w $t ]] && ( printf '\e]9;4;2;100\e\\' > $t; sleep 2; printf '\e]9;4;0\e\\' > $t ) &!
+            else
+              _progress_send 0
+            fi
+          fi
+          return $st
+        }
+        zmodload zsh/datetime
+        preexec_functions+=(_progress_preexec)
+        precmd_functions+=(_progress_precmd)
       ''
     ];
   };
@@ -1226,6 +1295,14 @@ in
     pkgs.opencode
     # OpenAI の Codex CLI（ChatGPT のプランで使える。前は Homebrew の cask だったが、中身が消えて動かなくなっていたので Nix にした）
     pkgs.codex
+    # Neovim のデバッガー（nvim-dap）が使う、TypeScript・JavaScript 用の部品（js-debug。自分専用の Node.js を持っている）
+    pkgs.vscode-js-debug
+    # Neovim の <leader>K（関数などの説明の文を日本語に訳す。nvim/lua/hover_ja.lua）が使う。Google 翻訳を使う trans コマンド
+    pkgs.translate-shell
+    # Neovim の中で日本語を打つ skkeleton（nvim/lua/skk.lua）が使う。deno は skkeleton を動かす土台、辞書は変換に使う言葉の一覧
+    # （辞書は ~/.nix-profile/share/skk/SKK-JISYO.L に入る）
+    pkgs.deno
+    pkgs.skkDictionaries.l
   ];
   # ユーザーの世代（~/.local/state/nix/profiles）の掃除。Mac 全体の掃除（darwin.nix の nix.gc）は root で動き、ここまで届かない
   # home-manager の nix.gc は Mac だと options を1つの引数で渡してしまい、nix-collect-garbage が受け付けないので、自分で書く
@@ -1428,7 +1505,7 @@ in
     }
     // lib.optionalAttrs transparent {
       background-opacity = backgroundOpacity;
-      background-blur = 20;
+      background-blur = backgroundBlur;
     }
     // ghosttyColors;
   };

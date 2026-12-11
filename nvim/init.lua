@@ -13,9 +13,12 @@ vim.o.relativenumber = true
 vim.o.cursorline = true
 -- 診断や git の印が出たり消えたりしても、本文が左右にずれないようにする
 vim.o.signcolumn = "yes"
--- ファイルの終わりより下に出る ~ を消す
--- 左右の分割の線も消す（マスは残るので、ファイルツリーと同じ背景にする。fill_panel）
-vim.opt.fillchars = { eob = " ", vert = " " }
+-- ファイルの終わりより下に出る ~ を消す。左右の分割の区切りは細い線（色は fill_panel）
+vim.opt.fillchars = { eob = " ", vert = "│" }
+
+-- カーソルの上下に、いつも 8 行の余白を残す（画面のいちばん下で書いていても、その下が見える）
+-- ファイルの最後でも余白を残すのは scrollEOF.nvim（下で setup）
+vim.o.scrolloff = 8
 
 -- インデントは2スペース
 vim.o.tabstop = 2
@@ -98,6 +101,17 @@ vim.pack.add({
   "https://github.com/windwp/nvim-ts-autotag",
   -- 囲む文字（かっこ・引用符・タグ）を足す・変える・消す（ysiw" / cs"' / ds" など。選択中は S）。設定は要らない
   { src = "https://github.com/kylechui/nvim-surround", version = vim.version.range("4.x") },
+  -- 行に付けた印（マーク。ma で付けて 'a で飛ぶ）を、行番号の左の欄に表示する
+  "https://github.com/chentoast/marks.nvim",
+  -- デバッガー（nvim-dap が本体、nvim-dap-ui が変数などを見る画面、nvim-nio は dap-ui が使う部品）。設定は lua/dap_setup.lua
+  "https://github.com/mfussenegger/nvim-dap",
+  "https://github.com/nvim-neotest/nvim-nio",
+  "https://github.com/rcarriga/nvim-dap-ui",
+  -- Neovim の中で日本語を打つ（skkeleton。denops.vim が土台で、deno で動く）。設定は lua/skk.lua
+  "https://github.com/vim-denops/denops.vim",
+  "https://github.com/vim-skk/skkeleton",
+  -- ファイルの最後の行でも、scrolloff の余白を残す（最後の行が画面のいちばん下に張りつかない）
+  "https://github.com/Aasim-A/scrollEOF.nvim",
 })
 
 -- 配色。どのテーマを使うかは ~/nix-config/theme.nix で決める（home.nix が theme.lua に書き出す）
@@ -106,14 +120,26 @@ local theme = require("theme").nvim
 -- src: プラグイン（書いていないものは、上でもう入れてあるプラグインの別の種類）。name: 入れるときの名前（リポジトリの名前が
 -- nvim・vim のように分かりにくいもの）。colorscheme: colorscheme の名前がテーマの名前と違うもの
 -- setup: 先に呼ぶ設定。diff: 差分の背景が明るすぎるので、palette の色にする。highlights: colorscheme のあとに上書きする色
+-- background: 明るいテーマは "light"（書いていないものは "dark"）
 local extra_themes = {
   vague = { src = "vague-theme/vague.nvim" },
   ["kanso-zen"] = { src = "webhooked/kanso.nvim" },
   ["kanso-ink"] = { src = "webhooked/kanso.nvim" },
   ["solarized-osaka"] = { src = "craftzdog/solarized-osaka.nvim", setup = { "solarized-osaka", { transparent = false } } },
+  -- solarized-osaka の明るい版（明るい場所用）
+  ["solarized-osaka-light"] = { src = "craftzdog/solarized-osaka.nvim", setup = { "solarized-osaka", { transparent = false } }, background = "light" },
+  -- 本家の Solarized（Ethan Schoonover。maxmx03/solarized.nvim は本家の16色をそのまま使う。コードの色分けは標準の winter）
+  ["solarized-dark"] = { src = "maxmx03/solarized.nvim", setup = { "solarized", { palette = "solarized" } }, colorscheme = "solarized" },
+  ["solarized-light"] = { src = "maxmx03/solarized.nvim", setup = { "solarized", { palette = "solarized" } }, colorscheme = "solarized", background = "light" },
+  -- 自作の Ruri（瑠璃。nvim/lua/ruri.lua）
+  ruri = {},
+  -- Ruri の明るい版（文字とコメントだけ明るくした。nvim/colors/ruri-bright.lua）
+  ["ruri-bright"] = {},
   oxocarbon = { src = "nyoom-engineering/oxocarbon.nvim" },
   cyberdream = { src = "scottmckendry/cyberdream.nvim" },
   vesper = { src = "datsfilipe/vesper.nvim" },
+  -- 差分の背景が緑や赤そのものでまぶしいので、palette の差分の色にする
+  horizon = { src = "lunarvim/horizon.nvim", diff = true },
   lackluster = { src = "slugbyte/lackluster.nvim" },
   poimandres = { src = "olivercederborg/poimandres.nvim", setup = { "poimandres", {} }, diff = true },
   dracula = { src = "Mofiqul/dracula.nvim", diff = true },
@@ -136,6 +162,12 @@ local extra_themes = {
   fluoromachine = { src = "maxmx03/fluoromachine.nvim", setup = { "fluoromachine", { glow = false, theme = "fluoromachine", transparent = false } } },
   synthweave = { src = "samharju/synthweave.nvim" },
   laserwave = { src = "lettertwo/laserwave.nvim" },
+  -- LaserWave のハイコントラスト版（背景が暗く、色が鮮やか）
+  ["laserwave-hi-c"] = { src = "lettertwo/laserwave.nvim", colorscheme = "laserwave-hi_c" },
+  -- 暗い紫の背景に、緑・桃色・水色のネオン（Outrun Electric に近い）
+  eldritch = { src = "eldritch-theme/eldritch.nvim" },
+  -- tokyonight をもっと暗くして、色を強くしたもの
+  tokyodark = { src = "tiagovla/tokyodark.nvim" },
   -- Xcode の公式の配色（dark）
   xcodedark = { src = "lunacookies/vim-colors-xcode" },
   -- 高いコントラスト版。バーの色をこのテーマの浮かぶ窓の黒にしたので、関数の帯（treesitter-context）は前のバーの色にする（お試し）
@@ -147,6 +179,8 @@ local extra_themes = {
   -- 上で入れてあるプラグインの、別の種類
   ["catppuccin-macchiato"] = {},
   ["catppuccin-frappe"] = {},
+  -- 明るいテーマ（明るい場所用）。background = "light" で、明るい背景として読みこむ
+  ["catppuccin-latte"] = { background = "light" },
   ["tokyonight-storm"] = {},
   ["tokyonight-moon"] = {},
   ["rose-pine-moon"] = {},
@@ -314,7 +348,7 @@ elseif extra_themes[theme] then
   if extra.src then
     vim.pack.add({ { src = "https://github.com/" .. extra.src, name = extra.name } })
   end
-  vim.o.background = "dark"
+  vim.o.background = extra.background or "dark"
   if extra.setup then
     require(extra.setup[1]).setup(extra.setup[2])
   end
@@ -404,7 +438,7 @@ require("nvim-tree").setup({
   view = { width = 25, side = "right" },
   renderer = { group_empty = true },
 })
--- ツリー・左右の分割の線のマス・no-neck-pain の余白を、同じ背景にする（本文と同じ色のマスがあると、カーソル行の帯が途中で欠けて見える）
+-- ツリー・no-neck-pain の余白を、同じ背景にする（本文と同じ色のマスがあると、カーソル行の帯が途中で欠けて見える）。分割の区切りは細い線（下）
 -- 色はバー（tmux・sketchybar・タブの行の空き）と同じ bg_bar。nvim-tree が色を決めたあと（setup のあと）に行う
 local function fill_panel()
   local palette = require("palette")
@@ -412,9 +446,12 @@ local function fill_panel()
     local hl = vim.api.nvim_get_hl(0, { name = name, link = false })
     vim.api.nvim_set_hl(0, name, { fg = hl.fg or (name:find("Normal") and palette.fg or nil), bg = palette.bg_bar })
   end
-  for _, name in ipairs({ "WinSeparator", "NvimTreeWinSeparator", "NoNeckPainBg" }) do
+  for _, name in ipairs({ "NvimTreeWinSeparator", "NoNeckPainBg" }) do
     vim.api.nvim_set_hl(0, name, { bg = palette.bg_bar })
   end
+  -- 分割の区切りは、帯ではなく細い線（fillchars の vert = "│"）。色は tmux の窓の区切り（pane-active-border-style。home.nix）と同じ bg_band、
+  -- 背景は付けない（本文の背景のまま。半透明でも透ける）
+  vim.api.nvim_set_hl(0, "WinSeparator", { fg = palette.bg_band })
   -- テーマがツリーの部品（フォルダのアイコンなど）の背景を本文の色で決めていると、ツリーの中にその1マスだけ本文の色が見える。
   -- 背景を消してツリーの色を見せる。ツリーのカーソル行が本文の色のテーマ（Gruvbox Material）は、本文のカーソル行の色にする
   local main = tonumber(palette.bg:sub(2), 16)
@@ -464,6 +501,33 @@ local git_signs = {
   changedelete = { text = bar },
   untracked = { text = bar },
 }
+-- 印（マーク）を見えるようにする。ma で付ける・dma で消す・m, で空いている印を付ける・]' / [' で次・前の印へ
+-- 印は git の印より優先して表示する（同じ行のときは印の文字が出る）
+require("marks").setup({ sign_priority = 20 })
+-- 行に蛍光ペンのような背景の色を付ける（<leader>m。v モードでは選んだ行。<leader>M で全部消す。nvim/lua/line_marker.lua）
+require("line_marker").setup()
+-- デバッガー（TypeScript・JavaScript。<leader>d のまとまり。lua/dap_setup.lua）
+require("dap_setup")
+-- 関数などの説明の文を日本語に訳して出す（<leader>K。Google 翻訳。lua/hover_ja.lua）
+require("hover_ja").setup()
+-- Neovim の中で日本語を打つ（skkeleton。書いている途中で Ctrl-J でオン・オフ。lua/skk.lua）
+require("skk")
+require("scrollEOF").setup()
+-- 入っているプラグインの一覧（:Plugins・スペース → p）。Neovim の vim.pack の公式の見方（offline なので更新は取ってこない）
+-- ]] [[ で移動、gO で名前の目次、K で詳しい情報、gra で操作（今使っていないものを消す・更新する など）、q で閉じる
+-- 一覧は vim.pack が画面いっぱいに開く（中身はタブページだが、タブの行に番号は出さないので意識しなくてよい）。q で閉じて元の画面に戻る
+-- （浮かぶ窓に移そうとしたが、vim.pack は一覧の窓が閉じられると一覧を取り消して中身を消す作りなので、移せない）
+local function plugin_list()
+  vim.pack.update(nil, { offline = true })
+end
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "nvim-pack",
+  callback = function(args)
+    vim.keymap.set("n", "q", "<Cmd>close<CR>", { buffer = args.buf, desc = "閉じる" })
+  end,
+})
+vim.api.nvim_create_user_command("Plugins", plugin_list, { desc = "入っているプラグインの一覧（vim.pack）" })
+vim.keymap.set("n", "<leader>p", plugin_list, { desc = "入っているプラグインの一覧" })
 require("gitsigns").setup({
   signs = git_signs,
   signs_staged = git_signs,
@@ -500,11 +564,46 @@ require("which-key").add({
   { "<leader>f", group = "探す" },
   { "<leader>x", group = "診断" },
   { "<leader>h", group = "git の変更" },
+  { "<leader>d", group = "デバッグ" },
   { "<leader>g", group = "git" },
   { "<leader>c", group = "コード" },
   { "<leader>b", group = "バッファ" },
   { "<leader>t", group = "表示" },
+  { "<leader>w", group = "画面の分割" },
 })
+
+-- 画面の分割（Neovim に最初からある Ctrl-w の操作を、スペース → w でも使えるようにした。移動は今までどおり Ctrl-h/j/k/l）
+vim.keymap.set("n", "<leader>wv", "<C-w>v", { desc = "左右に分ける" })
+vim.keymap.set("n", "<leader>ws", "<C-w>s", { desc = "上下に分ける" })
+vim.keymap.set("n", "<leader>wq", "<C-w>q", { desc = "今の分割を閉じる" })
+vim.keymap.set("n", "<leader>wo", "<C-w>o", { desc = "今の分割だけ残す" })
+vim.keymap.set("n", "<leader>w=", "<C-w>=", { desc = "分割の大きさをそろえる" })
+-- 分割の大きさを変える（tmux の prefix → H/J/K/L と同じく、その方向へ境目を 5 マス動かす）
+-- 動かす境目は、その方向に隣のウィンドウがあれば今のウィンドウの側、無ければ反対側（tmux の resize-pane と同じ動き）
+local function move_border(dir)
+  local has = function(d)
+    return vim.fn.winnr(d) ~= vim.fn.winnr()
+  end
+  if dir == "h" then
+    vim.cmd(has("l") and "vertical resize -5" or "vertical resize +5")
+  elseif dir == "l" then
+    vim.cmd(has("l") and "vertical resize +5" or "vertical resize -5")
+  elseif dir == "k" then
+    vim.cmd(has("j") and "resize -5" or "resize +5")
+  else
+    vim.cmd(has("j") and "resize +5" or "resize -5")
+  end
+end
+for key, dir in pairs({ H = "h", J = "j", K = "k", L = "l" }) do
+  local names = { h = "左", j = "下", k = "上", l = "右" }
+  vim.keymap.set("n", "<leader>w" .. key, function()
+    move_border(dir)
+  end, { desc = "境目を" .. names[dir] .. "へ動かす" })
+end
+-- 大きさを変える状態に入る: H/J/K/L を続けて何回でも押せる（Esc で終わる。which-key の loop）
+vim.keymap.set("n", "<leader>wr", function()
+  require("which-key").show({ keys = "<leader>w", loop = true })
+end, { desc = "大きさを変える（H/J/K/L を続けて押せる。Esc で終わる）" })
 
 -- 診断・参照・シンボルの一覧（旧設定と同じく右側に出し、選ぶと中身を見せる）
 require("trouble").setup({
@@ -524,8 +623,11 @@ vim.keymap.set("n", "<leader>gg", "<cmd>LazyGit<cr>", { desc = "lazygit" })
 vim.keymap.set("n", "<leader>gf", "<cmd>LazyGitCurrentFile<cr>", { desc = "このファイルの lazygit" })
 
 -- インデントの縦線。今いるかたまり（関数など）の線は目立たせる
+-- 選択肢から選ぶ画面（vim.ui.select。デバッガーの始め方など）も snacks に任せる。標準のままだと、選択肢と番号の入力欄が
+-- noice の2つの窓に分かれてコードに重なり、埋もれて見えにくかった。snacks だと1つの窓にまとまり、j / k か矢印で選んで Enter
 require("snacks").setup({
   indent = { enabled = true, animate = { enabled = false }, scope = { enabled = true } },
+  picker = { enabled = true, ui_select = true },
 })
 
 -- 今いる関数などの見出しを上に出す（旧設定と同じく最大3行、低いウィンドウでは出さない）
@@ -622,8 +724,13 @@ require("blink.cmp").setup({
     ["<S-Tab>"] = { "select_prev", "snippet_backward", "fallback" },
   },
   completion = {
-    -- 候補の説明を横に出す
-    documentation = { auto_show = true },
+    -- 候補の説明を横に出す。説明は、その候補に少し止まると日本語に入れかわる（lua/hover_ja.lua。Google 翻訳）
+    documentation = {
+      auto_show = true,
+      draw = function(opts)
+        require("hover_ja").blink_draw(opts)
+      end,
+    },
   },
   -- 関数の引数を入力している間、引数の説明を出す
   signature = { enabled = true },
@@ -664,6 +771,10 @@ vim.lsp.config("tailwindcss", {
 vim.lsp.config("emmet_language_server", {
   -- JS / TS の中では出さない（HTML・CSS・JSX だけ）
   filetypes = { "html", "css", "scss", "javascriptreact", "typescriptreact" },
+})
+-- TypeScript（vtsls）のエラーの文を日本語にする。関数の説明の文（JSDoc）は、作った人が英語で書いたものなので英語のまま
+vim.lsp.config("vtsls", {
+  settings = { typescript = { locale = "ja" } },
 })
 vim.lsp.enable({
   "vtsls", -- 旧設定の ts_ls から変更（VS Code と同じ TypeScript の機能）

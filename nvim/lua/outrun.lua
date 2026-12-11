@@ -6,7 +6,8 @@ local M = {}
 
 M.variants = {
   ["outrun-night"] = { bg = "#161130", bg_dark = "#0c0a20", fg = "#ebecf8" }, -- Outrun Night（Outrun Dark）
-  ["outrun-electric"] = { bg = "#0c0a20", bg_dark = "#090819", fg = "#f2f3f7" }, -- Outrun Electric（Outrun Contrast。もっと暗い）
+  -- Outrun Electric（Outrun Contrast。もっと暗い）。背景は元の #0c0a20 を、色みはそのままで少し暗くした（明るさ 0.85 倍。themes/outrun-electric.nix と同じ）
+  ["outrun-electric"] = { bg = "#07051a", bg_dark = "#090819", fg = "#f2f3f7" },
 }
 
 function M.load(name)

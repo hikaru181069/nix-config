@@ -60,7 +60,11 @@ function M.write(path)
     briefLabelYou = color("Comment", "fg"),
     briefLabelClaude = accent,
   }
-  local theme = { name = "Neovim (" .. (vim.g.colors_name or "?") .. ")", base = "dark", overrides = overrides }
+  -- 土台は dark-ansi: Claude Code はコードの色分けの色をテーマで決められず、dark だとどのテーマでも Monokai の固定の色になる。
+  -- dark-ansi だとターミナルの16色（＝そのテーマの色）を使うので、Neovim の色に近くなる（役の割り当ては Claude Code の決まりのまま）
+  -- 明るいテーマ（catppuccin-latte など）は light-ansi
+  local base = vim.o.background == "light" and "light-ansi" or "dark-ansi"
+  local theme = { name = "Neovim (" .. (vim.g.colors_name or "?") .. ")", base = base, overrides = overrides }
   vim.fn.mkdir(vim.fn.fnamemodify(path, ":h"), "p")
   -- 書きかけのファイルを Claude Code が読まないように、別の名前に書いてから入れかえる
   local tmp = path .. ".tmp"

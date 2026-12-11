@@ -5,6 +5,240 @@ Nix で開発環境を作り直す作業の記録。新しいものが上。
 
 ---
 
+## 2026-12-09
+
+### 時間のかかるコマンドのあいだ、Ghostty の上に線を流すようにした
+
+- Neovim 0.12（vim.pack）や Claude Code（terminalProgressBarEnabled。最初からオン）は、作業中に進み具合の合図（OSC 9;4）を出し、Ghostty は窓のいちばん上に線を出す（Ghostty で変えられるのは出す・出さない progress-style だけ。長さや流れ方は変えられない）
+- 自分でも合図を送れるので、zsh（home.nix の initContent）に足した: rebuild・theme・transparent はすぐ、ほかのコマンドは 10 秒たっても終わらなければ、左から右へ横幅いっぱいまで伸びる線（0〜100% を 4% ずつ 0.03 秒ごと）をくり返し流す。終わったら消す。10 秒以上かかって失敗したら 2 秒だけ赤い線（ユーザーの希望。両方）
+- 開いたまま使う道具（nvim・claude・codex・lazygit・ssh など）はずっと流れてしまうので外した。tmux の中では client_tty（tmux が表示している Ghostty の画面）に直接送る
+- rebuild は最後に exec zsh でシェルを入れかえ、precmd が呼ばれないので、係の番号を ${TMPDIR}/zsh-progress-$$ に書いておき、入れかわったシェル（$$ は同じ）が起動時に止める
+- 直したこと: sleep 30 のあと、線が流れ続けた（ユーザー）。対話のシェルの子ども（サブシェル）は TERM を無視するので、kill（TERM）では係が止まっていなかった（最初の確かめでは、記録のファイルが消えたことだけを見て、係そのものを見ていなかった）。kill -KILL で止めるようにした
+
+### タブページを意識しなくていいようにした
+
+- タブページはややこしい・いらない（ユーザー）。Neovim の仕組みなので消せないが、自分で :tabnew・gt を使わなければ出てこない
+- タブの行の右端のタブページの番号は出さない（bufferline の show_tab_indicators = false）。一度、bufferline の斜めの区切り（区切りの色が決まっておらず青い三角に見えた）をやめて tmux と同じ見た目で自分で描いたが（bufferline は右の欄の色を「何番目か」ごとに1回だけ登録するので、名前の付いた色を link で指す必要があった）、タブページを使わないので一度消した。gt などを使わなければタブページは出てこないので、あっても困らない（ユーザー）として、tmux と同じ見た目の番号は戻した
+- プラグインの一覧（スペース → p）は vim.pack がタブページに開く。浮かぶ窓に移そうとしたが、vim.pack は一覧の窓が閉じられると一覧を取り消して中身を消す作り（WinClosed）なので移せなかった。かわりに q で閉じて元の画面に戻れるようにした（filetype nvim-pack）
+
+### 入っているプラグインの一覧を出す :Plugins を足した
+
+- LazyVim の :Lazy のように一目で分かる一覧が欲しい（ユーザー）。最初は vim.pack.get() から自作の一覧の窓を作ったが、Neovim の説明書（pack.txt の Explore installed plugins）に公式の見方（vim.pack.update(nil, { offline = true })）があったので、そちらにした（ユーザー）。自作のものは消した
+- :Plugins・スペース → p で開く。]] [[ で移動、gO で名前の目次、K で詳しい情報、gra で操作（今使っていないものを消す・更新する など）、:q で閉じる。Nix で入れたもの（blink.cmp など）は出ない
+
+### 画面のいちばん下で書いていても、その下が見えるようにした
+
+- scrolloff = 8（カーソルの上下にいつも 8 行の余白）。ファイルの最後の行より下にはスクロールしないので、scrollEOF.nvim を足して、ファイルの最後でも余白を残す（ユーザーの希望。両方）
+- fillchars のコメントを、分割の区切りを線にした今の形に合わせた
+
+### 行のマーカーの色を、orange の色みの暗い（明るい）色にした（全テーマ）
+
+- ruri で、マーカー（背景に黄色を 22% 混ぜた色）が、くすんだ灰色の箱に見えた（ユーザー）。深い青の背景に黄色を混ぜると打ち消し合って濁る（ruri では #2d292e。ほぼ灰色）
+- 黄色は警告の横の文字の背景とも重なるので、背景に色が付く部分（青: カーソル行・選択・検索、緑・赤・青: 差分、赤・黄・青・青緑: エラーなどの横の文字）でまだ使っていない orange の系統にした。今いる行の番号・今いるかたまりの線（peach）と同じく「目印」の色
+- 混ぜずに、orange の色み（OKLCH の H）を保ち、暗いテーマでは背景より 0.17 明るく、明るいテーマでは背景より 0.06 暗く、鮮やかさ 0.06 にした（nvim/lua/line_marker.lua に OKLCH の変換を書いた）。ruri では #45240e
+- 続けて、orange・マゼンタ・pink・red を見本で見比べ、pink にした（ユーザー）。全テーマで、そのテーマの pink の色みを使う。ruri では #42233a
+
+### Solarized Osaka の明るい版と、本家の Solarized（暗い版・明るい版）を足した
+
+- latte がまぶしい（ユーザー）ので、クリーム色の背景の明るいテーマとして。`theme solarized-osaka-light`・`theme solarized-dark`・`theme solarized-light`
+- solarized-osaka-light: craftzdog/solarized-osaka.nvim に最初から入っている light。Ghostty には無いので palette の色を直接使う。背景 #fdf5e2。Neovim のコメント（#adb7b7）はバーでは薄すぎるので、palette の comment は1段濃い #9fabad
+- solarized-dark・solarized-light: 本家（Ethan Schoonover）の16色。Neovim は maxmx03/solarized.nvim（本家の16色をそのまま使う。コードの色分けは標準の winter）。Ghostty は「iTerm2 Solarized Dark / Light」（本家の16色）
+- Solarized は文字と背景の差を控えめにする考え方（文字と背景の差 4.1〜4.7）なので、バーのブロックを地の色に寄せる割合（barDarken）を下げた: solarized-dark 0.15（ブロックの文字との差 3.0〜4.3）、明るい2つは 0（それでもモードのブロックは差 2.4。Solarized の控えめな差のまま）
+- bat は3つとも Neovim の実際の色から作った
+
+### 明るいテーマ Catppuccin Latte を足した
+
+- 明るい場所では、ruri に限らず暗いテーマ全般が見づらい（ユーザーが確かめた）。明るい場所用に、初めての明るいテーマとして catppuccin-latte を足した。`theme catppuccin-latte`。ruri-bright も残す（ユーザーの希望）
+- Ghostty は最初から入っている「Catppuccin Latte」。Neovim は catppuccin/nvim の latte。themes/catppuccin-latte.nix の当てはめ方は catppuccin-mocha と同じ。bat は Neovim の実際の色から作った
+- 明るいテーマのために直したこと:
+  - nvim/init.lua の extra_themes は読みこむ前に必ず background = "dark" にしていたので、background を書けるようにした（latte は "light"）
+  - Claude Code の土台は dark-ansi の決め打ちだったので、Neovim の background が light なら light-ansi にした（claude_theme.lua）
+  - バーの灰色のブロックを地の色に寄せる割合（barDarken）は、ふつうの 0.45 だと明るい地では文字との差が 2.0 しかないので、latte は 0.15（差 3.2〜3.8）
+
+### Ruri の明るい版（ruri-bright）を足した
+
+- ruri は文字も暗め（text の明るさ 0.77）で、明るい場所では画面の明るさを上げる必要がある（ユーザーの指摘）。画面の明るさを上げるとミニLEDの裏の光が強くなり電力が増えるので、テーマの文字を明るくした版を作った。今の ruri も好みなので残す。`theme ruri-bright`
+- 背景・コードの色は ruri と同じ。文字の段（subtext0・subtext1・text）は catppuccin と同じ明るさに戻した（text 0.77 → 0.88。#bcdaff）。コメント・かっこの段（overlay0〜2）は 0.05 だけ明るく（overlay2 0.58 → 0.63）。コメントがコードの色（平均 0.67）より明るくなって目立たないようにした
+- nvim/lua/ruri.lua に M.variants.bright を足し、nvim/colors/ruri-bright.lua から load("bright") で読む。themes/ruri-bright.nix は ruri.nix の文字・コメントの色だけを差しかえたもの。bat は Neovim の実際の色から作った
+- 直したこと: tokyonight に渡す色の一覧が色の値の直書きだったので、明るい版の色が届かなかった。c.text などの名前で受け取るように直した（ruri の色は 49 か所すべて同じままなのを確かめた）
+
+### Neovim に画面の分割のキーを足した
+
+- which-key のまとまり「画面の分割」（スペース → w）に、左右に分ける v・上下に分ける s・閉じる q・今の分割だけ残す o・大きさをそろえる = を足した（中身は Neovim に最初からある Ctrl-w の操作）。移動は今までどおり Ctrl-h/j/k/l
+- ステータスラインを、画面のいちばん下に横幅いっぱいの1本だけにした（lualine の globalstatus = true）。分割しても増えず、中身は今いるウィンドウのものに切りかわる（ユーザーの希望）
+- 分割の大きさを変えるキーを足した。スペース → w → H/J/K/L で、その方向へ境目を 5 マス動かす（tmux の prefix → H/J/K/L と同じ動き。隣があれば今のウィンドウの側の境目、無ければ反対側）。スペース → w → r で which-key の loop に入り、H/J/K/L を続けて押せる（Esc で終わる）。Option + h/j/k/l は yabai が使っているので使えない
+- 分割の区切りを、バーの色の帯（空白の文字＋bg_bar の背景）から、細い線にした（fillchars の vert = "│"、WinSeparator の色は tmux の窓の区切り pane-active-border-style と同じ bg_band、背景は付けない。最初は border にしたが、tmux とそろえた）。ツリーと no-neck-pain の余白は今までどおりバーの色（ユーザーの希望）
+
+### Neovim のステータスラインに、フォルダ名とマクロの記録中の印を足した
+
+- ファイル名に1つ上のフォルダ名を付けた（lualine の filename の path = 4。server/src/index.ts と server/src/db/index.ts が両方 index.ts になって見分けられなかった）
+- マクロの記録中は、右側に赤い太字で「● 記録中 @q」を出す（のちに、日本語はダサいので英語の「● REC @q」にした。ユーザー）（vim.fn.reg_recording()。noice を使うと、ふつう下に出る「recording @q」が出ない）
+- エラー・ヒントの位置（ファイル名の後ろ）はそのまま。変更の行数は今開いているファイルのものなので、ファイル名の後ろに移した（ブランチ → ファイル名 → そのファイルの変更 → そのファイルの問題）
+- 続けて、問題（エラー・ヒント）と変更の行数を右側に移した（ユーザーの希望）。左は「どこにいるか」（モード・ブランチ・ファイル名）、右は「今の状態」（記録中・問題・変更・種類・位置）。ファイル名の位置が数字でずれなくなり、tmux・sketchybar の右側（状態）とも考え方がそろう。右では問題を変更より先に置いた
+
+### Claude Code の土台を dark-ansi にした（全テーマ）
+
+- Claude Code のコードの色分けは、テーマの土台の名前で決め打ち: dark → Monokai Extended の固定の色、ansi → ターミナルの16色、それ以外 → GitHub。自分で作ったテーマ（custom）でも、コードの色は決められない
+- claude_theme.lua は ea1e6bb から全テーマで base = "dark" だったので、どのテーマでも Claude Code の中のコードは Monokai だった。ruri（深い色）で差が目立った（ユーザーの指摘）
+- base を "dark-ansi" にした（全テーマで同じしくみにするのはユーザーの条件）。コードの色がそのテーマの16色になる。差分やファイルの表示ではキーワード 13番（magenta）・文字列 10番（green）・コメント 8番など。返事の中のコードは別の決まりで、キーワードが青になる
+- 画面の部品の色（文字・枠・差分の背景など）は、今までどおり overrides で Neovim の色にしている
+- 土台（base）を変えたときは、Claude Code を開き直さないと反映されない（overrides はすぐ反映される。ユーザーが気づいた）。土台は全テーマで dark-ansi のままなので、開き直しが要るのは今回の1回だけ
+- 返事の中のコード（マークダウンのコード）は、土台に関係なく前からターミナルの16色だった（キーワードは青など）。土台で変わるのは差分やファイルの表示だけ（最初は全部が Monokai だと説明してしまっていた）
+
+### 自作のテーマ Ruri（瑠璃）を作った
+
+- ユーザーの好み（sora・catppuccin-mocha・solarized-osaka）から作り始めた。`theme ruri`
+- 方針（ユーザーが決めた）: 色の区別がはっきり・上品でシック・MacBook Pro のスペースグレーに合う
+- 決めた順番（どれも色付きの見本を tmux の窓に出して、ユーザーが選んだ）
+  1. 土台の色み: 5種類から、紫寄りの青（OKLCH の 270°）
+  2. 最初は solarized-osaka.nvim の土台の色だけ差しかえて作ったが、ほぼ solarized-osaka になった（ユーザーの指摘）。「テキトーなものは作りたくない」ので、作り直した
+  3. 土台の青み: 4段階から「ほんのり青い黒灰色」を選んだあと、コードの色（青系が多い）と合わせて見て、少し青い a（#0e111b。鮮やかさ 0.020・明るさ 0.18）にした。暗さ・明るさを変えた見本（計9種類）も見たが、統一感は a がいちばん
+  4. 8色: 明るさを完全にそろえると、赤緑型の見え方で見分けられない組が出る（solarized-osaka も黄と緑が差 0.006）。色みと明るさを少しずつ動かして、ふつう・赤緑型（P 型・D 型。Machado 2009 の行列で再現）のすべてで、いちばん近い2色の差（OKLab）がいちばん大きくなる配置を計算で探した（差 0.077。背景との差 5.8〜10.5）。くすませた2段階も見たが、シックさは変わらなかった
+  5. 割り当て: solarized-osaka の割り当ては青緑の背景が前提なので、考え方だけ写した。coffee-app-ts の TypeScript 48ファイルを treesitter で数えると、かっこ・区切りが 54%、変数・プロパティ 16%、文字列 8%、キーワード 7%、関数 5%。多いものほど静か（かっこ・区切り・演算子は文字を背景に 35% 寄せた灰色、変数・プロパティは文字の色）、色が付くもので多いもの（キーワード・関数・文字列）は土台の青の仲間（すみれ・青・緑）、少ない目印（型 黄・数字 オレンジ・引数 赤紫・タグ 赤・属性 水色）は暖かい色。solarized-osaka の割り当てと並べた見本で、ユーザーがこちらを選んだ
+- Neovim は自作の配色（nvim/lua/ruri.lua。outrun と同じ作り）。solarized-osaka.nvim は使わない。bat は Neovim の実際の色から作った
+- シックさはまだ足りない（ユーザーの感想）。実際の画面で何日か使って、気になるところを直していく
+- 予測の一覧（blink.cmp）は Pmenu〜・BlinkCmpKind〜 の色を借りる。種類のアイコンをコードと同じ割り当て（関数 青・キーワード すみれ・型 黄・定数 オレンジ・変数 文字の色・スニペット 水色）にし、補足の文字はコメントの色、打った文字と合っている部分は青の太字にした
+- 使ってみると、solarized-osaka のような統一感と細かさが無かった（ユーザーの感想）。原因は2つ: テーマが自分で決めている色が約 200 か所（solarized-osaka は約 720 か所）で、残りがプラグインのとりあえずの色になる／8色を見分けやすさだけで探したので、明るさと色みがばらばら
+- 8色を統一感優先（明るさ・鮮やかさをそろえ、色みを等間隔、土台の青に 10% 寄せる）、背景を5種類、solarized-osaka の全色を同じ角度だけ回す（25°・40°・55°）なども見本で試したが、どれも合わなかった。全部を回すと数字の関係は保たれるが、人の目の感じ方（黄色の明るさ、赤や緑の意味、背景と暖色の反対色の関係）は色みごとにちがうので保たれない
+- 進め方を変えた: solarized-osaka が Solarized（世界観）と tokyonight.nvim（コードの作り）を土台にしてアレンジしたのと同じく、参考にするものを2つ決め、使いながら理由のあるところだけアレンジしていく
+- コードの作りは tokyonight.nvim に決めた（ユーザー）。世界観は、青系で体系的に作られたもの（nord・iceberg-dark など）を使ってみて選ぶ
+- ユーザーの「シック」は「鮮やかさが低い」ではなく「深くて鮮やか（宝石のような色）」だと分かった（ユーザーも同意）。solarized-osaka は、8色の明るさの平均が全テーマでいちばん低い（OKLCH の L 0.62。鮮やかさ 0.156・明るさのばらつき 0.026）。ほかの多くのテーマは 0.70〜0.84 と明るい。今日の見本の色（0.70〜0.80）がシックに見えなかった理由も、これで説明がつく
+- 世界観の候補を選び直した: 色が深い側で背景が青系の kanagawa-wave（0.65）・tokyodark（0.71。ばらつき 0.038）。nord・iceberg-dark（0.73・くすんでいる）より好みに近いかもしれない
+- ユーザーがいちばん長く使って好きなのは catppuccin-mocha（パステル系）。「世界観」を「色の組み立て方」と「色の質感」に分けると両立する、と整理した（ユーザーも同意）
+- ruri の方針を決めた: 組み立て方は catppuccin-mocha（土台を crust〜text の段階に分ける・14色の名前付きの色・どこに何色を使うかの公式の決まり）、色の質感は深くて鮮やか（solarized-osaka のような明るさの低い宝石の色）、土台は青系、コードの作りは tokyonight.nvim。「catppuccin の組み立て方を、瑠璃色の夜の深い宝石の色で作り直したもの」
+- 土台の12段（crust〜text）を決めた（2026-12-11）: catppuccin-mocha の12段を元に、(1) 色みを全段同じだけ回して背景を純粋な青のあたり（284° → 266°。OKLCH は 264° が純粋な青で、数字が小さいと水色・緑へずれる。255° は緑っぽく見えた）、(2) 鮮やかさを 2倍（1倍では青みのある灰色で、青系に見えない）、(3) 背景を暗く（base の明るさ 0.24 → 0.13。0.85・0.72・0.64・0.56 倍を見比べて 0.56 倍）、(4) 段と段の明るさの差は catppuccin のまま全体を下にずらした（背景側だけ暗くすると surface2 と overlay0 の間だけ開く）
+  - 12段: crust #00010b・mantle #010216・base #010521・surface0 #0a1837・surface1 #1b2c4d・surface2 #2a3f63・overlay0 #3c5479・overlay1 #4c6790・overlay2 #5d7ca6・subtext0 #6d90bd・subtext1 #7fa4d4・text #8fb8eb（文字と背景の差 9.8・コメント 4.7）
+  - catppuccin の比率（コメント : 色 : 文字 = 0.69 : 0.83 : 0.88）に当てはめると、コードの色の明るさは平均 0.68〜0.70 になる
+- 14色を決めた: catppuccin-mocha の14色の色みはそのまま、明るさを全色同じ比率で下げ（平均 0.83 → 0.68）、鮮やかさを 1.5 倍。色ごとの差は catppuccin のまま（コードに使う色の明るさのばらつき 0.039。solarized-osaka は 0.028。そろえるかは使ってから決める）。背景との差は 4.9〜9.0。明るさ 0.62（solarized-osaka と同じ深さ）も見たが、背景がとても暗いので一部が 4.5 を下回った
+- Neovim の配色を tokyonight.nvim の作りで作り直した（nvim/lua/ruri.lua）: tokyonight の色の一覧（style）に ruri の色を差しこみ（package.loaded["tokyonight.colors.ruri"]。tokyonight はこれを元に 72 個のプラグインの色まで作る）、コードの色分けは Neovim の catppuccin から取り出した 232 か所の割り当てを on_highlights で上書き。色を決めている名前は約 3,100 → 3,923 か所になった
+- themes/ruri.nix は themes/catppuccin-mocha.nix と同じ当てはめ方（black = crust、fg = subtext1 など）で作り直した。bat は Neovim の実際の色から作り直した
+- 使ってみると tokyonight 感が強い（ユーザーの感想）。コードの色分けは catppuccin だが、画面の部品（枠・コマンドの窓・which-key・選択など）は tokyonight の決め方（水色や青をよく使う）のままだったため
+- お試し（保留中）: 画面の部品の色も catppuccin の決め方にできるようにした。Neovim の catppuccin から、色の名前にそのまま当たる 834 か所を取り出して ruri の色に置きかえた表（nvim/lua/ruri_catppuccin_ui.lua）。:RuriUI で切りかえ（Neovim を閉じると元の tokyonight の決め方に戻る）。どちらにするかはまだ決めていない
+- 試した結果、前の形（画面の部品は tokyonight の決め方）のほうが好み（ユーザー）。ふつうの状態は前の形のまま。:RuriUI の切りかえは、保留として残している
+- 画面の部品は tokyonight の決め方のほうが世界観に合う（ユーザー）。tokyonight は「東京の夜」で部品に夜の光のような水色・青を使うので、ruri の「瑠璃色の夜」と合う。catppuccin の部品の決め方はパステルの温かい夜向け。ruri は「コードの色分け catppuccin・画面の部品 tokyonight・色の質感 solarized-osaka」の組み合わせ
+- お試し: コードの太字・ななめを sora の書き方にできるようにした（:RuriStyle で切りかえ。ふつうは catppuccin の書き方）。sora はキーワード全部・組みこみの型・true/false などをななめ、型の定義・組みこみの定数・new で作るクラス・TODO などを太字にする。catppuccin はコメントと条件（if・else）だけななめ。Neovim で sora を読みこんで取り出した表（nvim/lua/ruri_sora_style.lua）
+- 試した結果、sora の書き方のほうが好み（ユーザー）なので、ふつうの状態を sora の書き方にした。世界観は色の話なので、書き方を別のテーマから取っても、ぶつかりにくい。sora の書き方（キーワードをななめ）は tokyonight の標準に近く、画面の部品の tokyonight ともそろう。ruri は「コードの色分け catppuccin・書き方 sora・画面の部品 tokyonight・色の質感 solarized-osaka」
+- かっこの対応（MatchParen）を solarized-osaka と同じ見せ方にした（ユーザーの希望）: osaka は red500 の背景に red100 の淡い文字・太字。ruri の red #dc427a の背景に、red を同じ比率（明るさ 1.36 倍・鮮やかさ 0.58 倍）で淡くした #ffaec3 の文字・太字。peach（目印）にそろえる案も見たが、赤を選んだ
+- インデントの線と、エラー・警告などの印（波線・エラーの横の文字）を solarized-osaka の決め方にした（ユーザーの希望。色は ruri のもの）: インデントの線は surface0（osaka の base03。カーソル行と同じ段）、今いるかたまりの線は、osaka の「背景の色み（214°）から 62° ずらした青紫」という関係を ruri の背景（265°）に当てはめた 327°（マゼンタ）を、osaka の線と同じ明るさ・鮮やかさにした #8a338c（ユーザーの発案。最初は lavender を深くした #5e65be にしていた）、その後、マゼンタ・オレンジ・緑・黄緑・瑠璃色・黄色を見本で見比べ、お試しで黄色 #9e8400（明るさ 0.62。控えめな明るさの 0.48 だと黄土色・オリーブに見える）にした（初めの sapphire は見やすいがおもしろみが無い、とユーザー）、黄色はよさそう（ユーザー）。続けて、同じ明るさ・鮮やかさのオレンジ #c16e2d、さらに今いる行の番号（CursorLineNr）と同じ peach #dc772b を試して、これに決めた（「今いる場所の目印」を同じ色にそろえる考え。ユーザー）、のちに黄色 #9e8400 に戻した（ユーザー）、情報は sky → blue、エラーの横の文字に同じ色を背景に 28% 混ぜた背景（osaka の 900 の段）
+
+### テーマに LaserWave のハイコントラスト版（laserwave-hi-c）を足した
+
+- lettertwo/laserwave.nvim に最初から入っている hi_c（colorscheme laserwave-hi_c）。通常版より背景が暗く（#19151e）、色が鮮やか。`theme laserwave-hi-c`
+- 色の決め方は themes/laserwave.nix と同じ（同じ式で通常版を計算し直すと、今の値と一致した）。bat は Neovim の実際の色から作った
+- 青がもともと水色寄り（210°）なので、虹の終わりはテーマの青のまま
+
+### tmux の虹の終わりを、全テーマで水色寄りにした（お試し）
+
+- 虹はテーマの赤から青へ色みを等間隔に変える作りなので、テーマの青のちがい（水色寄り 117〜224°・青・紫寄り 〜303°）がそのまま終わりの色のちがいになっていた
+- 水色で終わるほうがなめらかに見える（ユーザーの指摘）ので、青がもともと色み 200〜225° のテーマ（sora・horizon・eldritch など）はそのままにし、それ以外は終わりを色み 215° にした。明るさと鮮やかさは今までどおりテーマの6色の平均
+- 画面で出せない色になるときは、色みと明るさはそのままで、鮮やかさだけ下げた
+- 変える前のテーマのファイルは、一時置き場に控えた（戻すときは、テーマのファイルの rainbow を元の値にする）
+- 色みのばらつき（テーマ間）を調べると、赤 13°・オレンジ 23°・黄 22°・緑 25°・紫 24°・水色 45°・青 31°。虹の色を決めるのは始まりの赤と終わりの青だけなので、虹に効いていたのは青のばらつき
+
+### Tokyo Night のバーを真っ黒にし、背景も暗くしてみたが、元に戻した
+
+- sora と同じく bg_bar を #000000 にしたが、背景（#1a1b26）が明るいので黒いバーが浮いて見えた（ユーザーの指摘）
+- 背景を明るさ 0.85 倍の #12131e にもしてみたが、ユーザーの判断で、バー（#16161e）も背景も元に戻した
+
+### Outrun Electric も、sora と同じく、バーを真っ黒にして、背景を少し暗くした
+
+- bg_bar を #090819 から #000000 にした（MacBook のノッチと境目がなくなる）
+- 背景を #0c0a20 から #07051a にした。色み（紫）はそのままで、明るさを sora と同じ 0.85 倍（OKLCH）。文字と背景の差 17.54 → 18.11
+- 背景から計算している色（bg_alt・bg_band・検索・差分の背景）を同じ式で計算し直した。Neovim（nvim/lua/outrun.lua）と bat の背景・カーソル行も変えた
+- Neovim の浮かぶ窓の色（bg_dark #090819）は、そのまま（sora と同じく、背景より少しだけ明るい）
+- 背景の色みを青寄りにする変更は、しなかった（ユーザーの選択）
+
+### テーマに Eldritch と Tokyo Dark を足した
+
+- Outrun Electric に似たテーマとして。`theme eldritch`・`theme tokyodark`
+- Neovim は eldritch-theme/eldritch.nvim と tiagovla/tokyodark.nvim（使うときだけ読みこむ extra_themes に足した）
+- Ghostty には入っていないので、palette の色を直接使う（ターミナルの16色はプラグインの terminal_color と同じにした）
+- bat/eldritch.tmTheme・bat/tokyodark.tmTheme は、horizon と同じく、Neovim で読みこんだ実際の色を bat/vesper.tmTheme の49個の役割に当てはめて作った
+- 差分の背景と虹の6色は、ほかのテーマと同じ計算。Eldritch の差分の追加・削除の色は、プラグインの色とちょうど同じになった
+- Tokyo Dark のコメントの色（#4a5057）はバーでは暗すぎるので、comment は文字の色を背景に 45% 寄せた色。桃色が無いので pink は bg_red
+
+### transparent コマンドで、ぼかしの強さも変えられるようにした
+
+- transparent.nix に blur（Ghostty の background-blur。0 でぼかさない）を足した。今までは home.nix に 20 と直接書いてあった
+- `transparent blur 40` で変える（0〜100）。`transparent` だけで、透け具合とぼかしの両方を表示する
+
+### 日本語の入力（skkeleton）がオンか一目で分かるようにした
+
+- オンのあいだ、書いている途中のカーソルを桃色（palette の pink）にする（guicursor に SkkCursor を足す）
+- 下のバーの INS の横に、今のモードを出す（あ・ア・ｱ・Ａ）
+- skkeleton-enable-post・disable-post・mode-changed の合図で切りかえる（nvim/lua/skk.lua）
+
+### Neovim の中で日本語を打つ skkeleton を足した
+
+- mac の日本語入力だと、ターミナル（Ghostty）が確定前の文字を重ねて描くので、画面の端ではみ出して消えたり、下線が付いたりする。Ghostty にはこれを変える設定が無い
+- Neovim 自身が変換する skkeleton（denops.vim が土台。deno で動く）を足した。設定は nvim/lua/skk.lua。書いている途中で Ctrl-J でオン・オフ。打ち方は SKK（漢字にしたい言葉は最初を大文字）
+- home.nix に deno と SKK の辞書（pkgs.skkDictionaries.l。~/.nix-profile/share/skk/SKK-JISYO.L）を足した。rebuild の前は辞書が無いので、オンにするとエラーになる
+- 本物の Neovim で、辞書の場所だけ確かめ用に差しかえて「Nihongo」→ スペース → Enter と「konnnitiha」を打ち、「日本語こんにちは」になるのを確かめた
+
+### TypeScript のエラーの文を日本語にした
+
+- vtsls の settings に typescript.locale = "ja" を足した。型のまちがいなどのエラーの文が日本語になる（例:「型 'string' を型 'number' に割り当てることはできません。」と出るのを確かめた）
+- 関数の説明の文（JSDoc。push の説明など）は、作った人が英語で書いたものをそのまま出しているので、英語のまま（設定では訳せない）
+- そのかわり、<leader>K で説明の文を日本語に訳して浮かぶ窓に出すようにした（nvim/lua/hover_ja.lua）。訳すのは translate-shell（trans。Google 翻訳。home.nix で入れた）。コード（``` の中）は訳さずにそのまま出す。送るのは説明の文だけ
+- push の上で試して「新しい要素を配列の末尾に追加し、配列の新しい長さを返します。」と出るのを確かめた
+- 予測（blink.cmp）の候補の説明も日本語にした。completion.documentation.draw を hover_ja.blink_draw にして、訳したことがある説明はすぐ日本語、初めての説明は英語のまま出しておき、0.5 秒その候補に止まったら裏で訳して入れかえる（打つのはもたつかない）。訳は Neovim を閉じるまで覚えておく
+- 本物の Neovim で `a.pus` と打って、push の説明が日本語に入れかわるのを確かめた
+- 「訳されるときとされないときがある」を直した。原因は2つ: (1) vim.defer_fn のタイマーは時間が来ると閉じられ、あとで別の候補に移ったときに止めようとしてエラーになり、その候補が訳されなかった → タイマーを1つ（vim.uv.new_timer）にして使い回す (2) Google 翻訳がときどき空の返事（Null response）を返して失敗し、英語のままの文を「訳した結果」として覚えていた → 失敗したら3回まで訳し直し、それでも失敗したら覚えない
+
+## 2026-12-04
+
+### 確かめのために開いた Neovim のせいで、日本語が打てなくなった
+
+- 「j の印が付く」を調べるために、tmux の裏のセッションで本物の Neovim を開いたまま閉じ忘れた。その Neovim の ime.lua の見張りが、ペインに表示されていないのに「使われている」と判断して、日本語入力をオンにするたびに英字に戻していた
+- その tmux のセッションを閉じたら直った。確かめのために開いた Neovim は、使い終わったらすぐ閉じる
+- 「j の印」は、ユーザーの勘違いだった
+
+### Neovim にデバッガー（nvim-dap）を足した
+
+- コードの学習のため。TypeScript・JavaScript 用（Python はほとんど使わないので入れていない）
+- 道具: nvim-dap（本体）・nvim-dap-ui（変数などを見る画面）・nvim-nio（dap-ui の部品）。部品は Nix の vscode-js-debug（js-debug。自分専用の Node.js を持っているので、Node.js の無い所でも動く）。設定は nvim/lua/dap_setup.lua（debug.lua だと Lua の debug と名前がぶつかる）
+- 使い方は2つ: 今のファイルを tsx で動かす（学習用）／`--inspect` 付きで動かしたサーバーにつなぐ（9229 番）。tsx と node はプロジェクトの devShell のもの
+- キーは <leader>d のまとまり（db 印・dc 始める/進む・dn 1行・di 中へ・do 外へ・du 画面・dq 終わる）。F5 などのファンクションキーは MacBook では fn が要って押しにくいのでやめた
+- coffee-app-ts/server の devShell の中で、画面なしの Neovim から小さなファイルを動かし、印の行（3行目）で止まり、1行ずつ進んで終わるのを確かめた
+- 14インチの画面では6つの枠が狭すぎるので、始めても枠は自動で開かないようにした。見たいときだけ小さな窓で見る: <leader>dh（カーソルの下の変数）、<leader>ds（今の変数を全部。q で閉じる）。6つの枠は <leader>du で開く
+- <leader>ds を止まっていないときに押すと、空の窓が出て、押すたびに重なっていたのを直した。止まっていないときは「まだ止まっていません」と知らせるだけにし、前の窓があれば閉じてから出す（<leader>dh も同じく止まっていないときは知らせる）
+- <leader>dh の窓には q が無く、カーソルを外に出すと残ったままで閉じられなかったのを直した。デバッガーの小さな窓（filetype dap-float）は全部、q で閉じ、カーソルが外に出たら自動で閉じる
+- <leader>dh の窓は K の説明の窓と同じ動きにした（カーソルはコードに残し、カーソルを動かすと消える）。<leader>ds の窓は q か Esc で閉じる
+- <leader>dc で始めるときの「始め方を選ぶ画面」が、noice の2つの窓（Confirm と Input）に分かれてコードに重なり、埋もれていた。選ぶ画面（vim.ui.select）を snacks.nvim の picker に任せて、1つの窓にまとめた（ほかの選ぶ画面も同じ見た目になる）
+
+### Neovim のファイルツリーを nvim-tree から neo-tree にした
+
+- ツリーの上のタブ（source selector）で、ファイル・開いているファイル・git の変更を切りかえたかった。nvim-tree には無い機能
+- 見た目と使い心地は前と同じにした: 右側・幅 25・中身が1つだけのフォルダは1行にまとめる・階層の線なし・<leader>e で開閉
+- 前の nvim-tree 向けの設定を neo-tree 向けにした: ツリーの地を bg_bar にする fill_panel（NeoTree* の色）、ツリーの下のステータスラインを空にする（filetype neo-tree）、bufferline の「File Explorer」の見出し（offsets）
+- 本物の Neovim（tmux の中）で開いて、右側・幅 25・タブあり・地の色が bg_bar になるのを確かめた（確かめたらすぐ閉じた）
+- nvim-tree は vim.pack.del で外した。Diagnostics（エラーのあるファイル）のタブは、neo-tree では別の道具が要るので入れていない
+- 使ってみたら「上手く機能しない」とのことで、nvim-tree に戻した（設定は入れかえる前と同じ。neo-tree は vim.pack.del で外した）
+
+### Neovim に行のマーカー（蛍光ペン）を足した
+
+- 選んだ行に背景の色を付けて目立たせる（nvim/lua/line_marker.lua。道具は足していない）。保存はしない（ファイルを閉じると消える）
+- v モードで選んで <leader>m: 選んだ行に色を付ける（全部に付いていれば消す）。ふつうのモードでは今の行。<leader>M でそのファイルの色を全部消す
+- 消すのが面倒（同じ範囲を選び直す）だったので、ふつうのモードで色の付いた行の上で <leader>m を押すと、上下につながって色が付いているまとまりを全部消すようにした（2〜4行目と7行目に付けて3行目で押すと、2〜4行目だけ消えて7行目は残るのを確かめた）
+- <leader>h は git の変更の操作のまとまり（<leader>hs など）に使われていたので、マーカーの m にした
+- 色はテーマの黄色を背景に 22% 混ぜたもの（sora では #343128）。extmark なので、行を足したり消したりしても正しい行についていく
+- 画面なしの Neovim でキーを押して確かめた: 2〜4行目に付く → 上に1行足すと 3〜5行目に動く → もう一度で消える → <leader>M で全部消える
+
+### Neovim に marks.nvim を足した
+
+- 行に付けた印（マーク）は、標準では画面に出ない。chentoast/marks.nvim を足して、行番号の左の欄に印の文字（a など）を出すようにした
+- 使い方: ma で付ける・'a で飛ぶ・dma で消す・m, で空いている印を付ける・]' / [' で次・前の印へ。大文字（mA）はファイルをまたいで飛べる
+- git の印（gitsigns）と同じ行のときは、印の文字を優先して出す（sign_priority = 20）
+- 画面なしの Neovim で ma を打ち、2行目の左の欄に「a」が出ることを確かめた
+
+### テーマに Horizon を足した
+
+- 暗い背景にピンクや赤が目立つ、暖かい色のテーマ。`theme horizon`
+- Ghostty は最初から入っている Horizon（背景だけ Neovim の #1d1f27 に上書き）。Neovim は lunarvim/horizon.nvim（差分の背景が緑や赤そのものでまぶしいので diff = true）
+- bat/horizon.tmTheme は、Neovim で読みこんだ実際の色を、bat/vesper.tmTheme と同じ49個の役割と scope の組に当てはめて作った（作るスクリプトは一時置き場で使っただけ）
+- パレット: Neovim の本文の色（#8b8d8f）とコメント（#4b4c53）は、バーでは暗すぎるので、fg はプラグインの light_gray（#c8ccd4）、comment は accent（#6c6f93）にした。fg_dim が Neovim の本文の色
+- 差分の背景と虹の6色は、ほかのテーマと同じ計算（背景に 15%・30% 混ぜる／OKLCH の L・C を赤〜青の平均にそろえて色みを等間隔に）
+
 ## 2026-12-03
 
 ### フォントの Blex を消した

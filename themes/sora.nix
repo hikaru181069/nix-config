@@ -5,6 +5,9 @@
   ghostty = null; # Ghostty に入っていないので、下の色を直接使う（home.nix）
   nvim = "sora"; # Aejkatappaja/sora（nvim/init.lua）
   bat = "sora"; # Neovim（Aejkatappaja/sora）の実際の色の割り当てから作った（bat/sora.tmTheme）
+  # Neovim のコード表示で使う、通常のパレットにはない2色
+  syntax.variable = "#b4bcd0";
+  syntax.operator = "#8898b8";
   btop = "TTY"; # btop には入っていないので、ターミナルの16色をそのまま使う
   k9s = null; # k9s には入っていないので、k9s の標準の見た目
   # tmux のステータスバーの右端の三角（6色）。なめらかな虹: 明るさと鮮やかさ（OKLCH の L・C）をテーマの赤〜青の6色の平均にそろえ、
@@ -36,6 +39,7 @@
     bg_bar = "#000000"; # バー・浮かぶウィンドウ・選んでいないタブ（真っ黒。MacBook のノッチと境目がなくなる。前は sora の bg_float #0a0c12）
     bg = "#070b11"; # 通常の背景（sora の bg #0e1018 は少し紫寄り（色み 274°）なので、青寄り（250°）にして、少し暗くした（明るさ 0.85 倍））
     bg_alt = "#14161e"; # bg_elevated
+    bg_cursorline = "#171a24"; # Neovim の CursorLine
     bg_band = "#1e2430"; # sketchybar のアプリ名の帯など（bg_selection）
     border = "#364050"; # 枠線（border）
 
