@@ -19,7 +19,7 @@ local PL = require("helpers.powerline")
 --   今いるスペース:   ▶ 番号 ▶ アイコン ▶   （番号は明るい区切り、アイコンは1段暗い区切り）
 --   ほかのスペース:     番号 ❯ アイコン     （暗い帯の上。三角は帯と同じ色で見えない）
 -- どの項目も space 型にして、同じスペースを受け持たせる。スペースが無いときは sketchybar がまとめて隠す
-local function add_arrow_space(space_id, space_label)
+local function add_arrow_space(space_id, space_label, idx)
   local function part(name, props)
     props.space = space_id
     return SBAR.add("space", "space." .. space_id .. "." .. name, props)
@@ -58,7 +58,9 @@ local function add_arrow_space(space_id, space_label)
   })
   local right = part("r", PL.arrow(PL.R, COLORS.bg_bar, COLORS.bg_bar))
 
-  space_api.parts[space.name] = { left = left, mid = mid, apps = apps, right = right }
+  -- 斜めのとき、今のスペースの台形の向きを番号の奇数・偶数で交互にする（tmux の今のタブと同じ）。番号が数でなければ並びの順で決める
+  local number = tonumber(space_id) or idx or 1
+  space_api.parts[space.name] = { left = left, mid = mid, apps = apps, right = right, odd = number % 2 == 1 }
   return space
 end
 
@@ -75,7 +77,7 @@ function space_api:add_space_item(space_id, idx)
   end
 
   if BAR_STYLE == "arrows" then
-    local space = add_arrow_space(space_id, space_label)
+    local space = add_arrow_space(space_id, space_label, idx)
     space_api.created_spaces[space_id] = space
     return space
   end
@@ -123,7 +125,15 @@ function space_api:highlight_focused_space(space_item, is_selected)
     local function arrow(item, glyph, fg, bg)
       item:set(PL.arrow_state(glyph, fg, bg))
     end
-    arrow(parts.left, PL.R, COLORS.bg_bar, num_bg)
+    -- 斜めの今のスペースは、tmux の今のタブと同じ台形: 奇数は ＼ ＼ ／、偶数は ／ ／ ＼（入口・番号のあとの明るい区切り・出口）
+    -- ／ の入口は ◢（文字の色 = 右の番号の色）、／ の区切りと出口は ◤（文字の色 = 左の色）
+    local zig = PL.SLANT and is_selected
+    local even = zig and not parts.odd
+    if even then
+      arrow(parts.left, PL.L, num_bg, COLORS.bg_bar)
+    else
+      arrow(parts.left, PL.R, COLORS.bg_bar, num_bg)
+    end
     space_item:set({
       icon = {
         color = is_selected and COLORS.block_fg_muted or COLORS.text_comment,
@@ -132,9 +142,10 @@ function space_api:highlight_focused_space(space_item, is_selected)
       background = { color = num_bg },
     })
     if is_selected then
-      arrow(parts.mid, PL.R, COLORS.block_fg_bright, apps_bg)
+      arrow(parts.mid, even and PL.UL or PL.R, COLORS.block_fg_bright, apps_bg)
     else
-      arrow(parts.mid, PL.R_THIN, COLORS.block_comment, apps_bg)
+      -- 細い区切りも、今のスペースになったときの区切りと同じ向き（斜めのとき、奇数は ＼、偶数は ／。L_THIN は斜めなら ／）
+      arrow(parts.mid, (PL.SLANT and not parts.odd) and PL.L_THIN or PL.R_THIN, COLORS.block_comment, apps_bg)
     end
     parts.apps:set({
       label = {
@@ -148,7 +159,7 @@ function space_api:highlight_focused_space(space_item, is_selected)
     if is_selected then
       right_fg = parts.empty and num_bg or COLORS.block_comment
     end
-    arrow(parts.right, PL.R, right_fg, COLORS.bg_bar)
+    arrow(parts.right, (zig and parts.odd) and PL.UL or PL.R, right_fg, COLORS.bg_bar)
     return
   end
 

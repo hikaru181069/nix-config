@@ -15,6 +15,29 @@ let
   fileIcons = lib.importJSON ./icons/material.json;
   # 使うフォント（font.nix）。大きさなどは fonts.nix
   font = (import ./fonts.nix).${import ./font.nix};
+  # バーの区切りの形（bar.nix）と、その記号。r は「左の色から右の色へ」（文字の色 = 左、背景 = 右）、l は「右の色から左の色へ」（文字の色 = 右、背景 = 左）、
+  # rThin・lThin は同じ色の中の細い区切り。三角は ▶ ◀、斜めは右下がり（◣ ◥ と ＼）。見えない文字なので文字コードで書く
+  barShape = import ./bar.nix;
+  barGlyphs =
+    if barShape == "slant" then
+      {
+        r = builtins.fromJSON ''"\ue0b8"'';
+        rThin = builtins.fromJSON ''"\ue0b9"'';
+        l = builtins.fromJSON ''"\ue0be"'';
+        lThin = builtins.fromJSON ''"\ue0bf"'';
+        # tmux のバーの右側（状態のアイコンの区切りと、マシン名の横の虹）だけは左下がり（◢ と ／）（ユーザーの希望）
+        lRise = builtins.fromJSON ''"\ue0ba"'';
+        lRiseThin = builtins.fromJSON ''"\ue0bb"'';
+      }
+    else
+      {
+        r = builtins.fromJSON ''"\ue0b0"'';
+        rThin = builtins.fromJSON ''"\ue0b1"'';
+        l = builtins.fromJSON ''"\ue0b2"'';
+        lThin = builtins.fromJSON ''"\ue0b3"'';
+        lRise = builtins.fromJSON ''"\ue0b2"'';
+        lRiseThin = builtins.fromJSON ''"\ue0b3"'';
+      };
   # true にすると、ターミナルを半透明にする。透けるのはテーマのメインの背景色（bg）だけ。false のときの設定は何も変わらない
   # transparent.nix に書いてあり、`transparent` コマンドで切り替える
   transparent = (import ./transparent.nix).on;
@@ -232,6 +255,13 @@ let
     text = ''
       action=$1 pane=$2 win=$3
       opt() { tmux show -wqv -t "$win" "$1"; }
+      # どのウィンドウからしまったかは、しまったパネル自身に書いておく（@stash_win）。
+      # 前はウィンドウ側に一覧を持っていて、途中で失敗すると一覧と実物がずれ、戻せないパネルができた。
+      # パネル自身に書いておけば、置き場を見るだけで分かるので、ずれることがない
+      stashed() {
+        tmux list-panes -s -t '=_stash' -F '#{pane_id} #{@stash_win}' 2>/dev/null |
+          awk -v w="$win" '$2 == w { print $1 }'
+      }
       case "$action" in
         hide)
           if [ "$(tmux display -p -t "$win" '#{window_panes}')" -le 1 ]; then
@@ -239,44 +269,48 @@ let
             exit 0
           fi
           # 1つ目をしまう前の並び方と、パネルの順番を覚える
-          if [ -z "$(opt @stash)" ]; then
+          if [ -z "$(stashed)" ]; then
             tmux set -w -t "$win" @stash_layout "$(tmux display -p -t "$win" '#{window_layout}')"
             tmux set -w -t "$win" @stash_order "$(tmux list-panes -t "$win" -F '#{pane_id}' | tr '\n' ' ')"
           fi
           # 置き場のセッションが無ければ作る（作るときにできる空のウィンドウは、しまったあとに消す）
           placeholder=""
-          if ! tmux has-session -t =_stash 2>/dev/null; then
+          if ! tmux has-session -t '=_stash' 2>/dev/null; then
             placeholder=$(tmux new-session -d -s _stash -P -F '#{window_id}')
           fi
-          tmux break-pane -d -s "$pane" -t =_stash:
+          tmux set -p -t "$pane" @stash_win "$win"
+          tmux break-pane -d -s "$pane" -t '=_stash:'
           [ -z "$placeholder" ] || tmux kill-window -t "$placeholder"
-          tmux set -w -t "$win" @stash "$(opt @stash) $pane"
+          # バーの右の「しまったパネルがある」の印（HIDE）は、このウィンドウの @stash を見て出す
+          tmux set -w -t "$win" @stash 1
           ;;
         restore)
-          stashed=$(opt @stash)
-          if [ -z "$stashed" ]; then
+          panes=$(stashed)
+          order=$(opt @stash_order)
+          layout=$(opt @stash_layout)
+          tmux set -wu -t "$win" @stash_layout
+          tmux set -wu -t "$win" @stash_order
+          tmux set -wu -t "$win" @stash
+          if [ -z "$panes" ]; then
             tmux display-message "このウィンドウにしまったパネルはありません"
             exit 0
           fi
-          for p in $stashed; do
-            # しまっている間に終わったパネルは飛ばす
+          for p in $panes; do
+            tmux set -pu -t "$p" @stash_win 2>/dev/null || true
             tmux join-pane -d -s "$p" -t "$pane" 2>/dev/null || true
           done
-          order=$(opt @stash_order)
           # パネルの数が覚えたときと同じなら、並び方を戻し、パネルを覚えた順番の場所に入れかえる
-          if [ "$(tmux display -p -t "$win" '#{window_panes}')" -eq "$(echo "$order" | wc -w)" ] &&
-            tmux select-layout -t "$win" "$(opt @stash_layout)" 2>/dev/null; then
+          if [ -n "$layout" ] && [ "$(tmux display -p -t "$win" '#{window_panes}')" -eq "$(echo "$order" | wc -w)" ] &&
+            tmux select-layout -t "$win" "$layout" 2>/dev/null; then
             i=1
             for want in $order; do
               now=$(tmux list-panes -t "$win" -F '#{pane_id}' | sed -n "''${i}p")
-              [ "$now" = "$want" ] || tmux swap-pane -d -s "$want" -t "$now"
+              # 覚えたパネルが終わっていて入れかえられなくても、止まらずに続ける
+              [ "$now" = "$want" ] || tmux swap-pane -d -s "$want" -t "$now" 2>/dev/null || true
               i=$((i + 1))
             done
           fi
-          tmux select-pane -t "$pane"
-          tmux set -wu -t "$win" @stash
-          tmux set -wu -t "$win" @stash_layout
-          tmux set -wu -t "$win" @stash_order
+          tmux select-pane -t "$pane" 2>/dev/null || true
           ;;
       esac
     '';
@@ -325,6 +359,47 @@ let
         exit 1
       fi
       echo "フォントを「''${name}」にしました。Ghostty は Cmd-Q で終了して開き直してください"
+    '';
+  };
+  # バーの区切りの形を切り替える（`bar slant`・`bar triangle`。`bar` だけで今の形）
+  # bar.nix を書き換え、今のテーマで theme コマンドを呼ぶ（rebuild と読み込み直し）。失敗したら元に戻す
+  bar-switch = pkgs.writeShellApplication {
+    name = "bar";
+    text = ''
+      dir="$HOME/nix-config"
+      file="$dir/bar.nix"
+      current=$(tail -n 1 "$file" | tr -d '"')
+      label() { if [ "$1" = slant ]; then echo "斜め"; else echo "三角"; fi; }
+      usage="使い方: bar slant（右下がりの斜め） / bar triangle（三角）"
+      case "''${1:-}" in
+        slant | triangle) shape=$1 ;;
+        "")
+          echo "今は$(label "$current")（$current）です"
+          echo "$usage"
+          exit 0
+          ;;
+        *)
+          echo "$usage" >&2
+          exit 1
+          ;;
+      esac
+      if [ "$shape" = "$current" ]; then
+        echo "もう$(label "$shape")です"
+        exit 0
+      fi
+      write() {
+        printf '%s\n%s\n"%s"\n' \
+          "# バー（tmux・sketchybar・Neovim・Codex）の区切りの形。\"slant\"（右下がりの斜め）か \"triangle\"（三角）" \
+          "# \`bar slant\`・\`bar triangle\` で書き換えて rebuild する（\`bar\` だけで今の形）" \
+          "$1" >"$file"
+      }
+      write "$shape"
+      if ! theme "$(sed -n 's|^import ./themes/\(.*\)\.nix$|\1|p' "$dir/theme.nix")"; then
+        write "$current"
+        echo "$(label "$current")に戻しました" >&2
+        exit 1
+      fi
+      echo "区切りを$(label "$shape")にしました。Neovim と Codex は開き直してください"
     '';
   };
   # ターミナルの半透明を切り替える（`transparent on`・`transparent off`・`transparent 0.8`・`transparent blur 40`。`transparent` だけで今の状態）
@@ -606,9 +681,10 @@ in
         /usr/bin/ssh-add --apple-load-keychain -q 2>/dev/null
       ''
       ''
-        # 時間のかかるコマンドのあいだ、Ghostty の窓のいちばん上に、左から右へ伸びる線を流す（進み具合の合図 OSC 9;4。Neovim・Claude Code と同じしくみ）
-        # rebuild・theme・transparent はすぐ、ほかのコマンドは 10 秒たっても終わらなければ流し始める。終わったら消す。10 秒以上かかって失敗したら 2 秒だけ赤い線
-        # 開いたまま使う道具（Neovim・Claude Code など）は、ずっと流れてしまうので対象から外す
+        # rebuild・theme・transparent のあいだ、Ghostty の窓のいちばん上に、左から右へ伸びる線を流す（進み具合の合図 OSC 9;4。Neovim・Claude Code と同じしくみ）
+        # 打った瞬間から流し、終わったら消す。5 秒以上かかって失敗したら 2 秒だけ赤い線
+        # （前はすべてのコマンドで 5 秒たったら流していたが、裏で係を動かす作りで暴走しやすかったので、この3つだけにした）
+        # 1回の流れ（0〜100%）は約 2 秒（2% ずつ、0.04 秒ごと）
         # tmux の中では、tmux が表示している Ghostty の画面（client_tty）に直接送る（tmux を通すと届かないことがある）
         _progress_file="''${TMPDIR:-/tmp}/zsh-progress-$$"
         _progress_start=0
@@ -630,25 +706,27 @@ in
         _progress_preexec() {
           _progress_start=$EPOCHSECONDS
           local cmd=''${''${(z)1}[1]}
-          case $cmd in
-            nvim|vim|vi|claude|codex|opencode|lazygit|lazydocker|btop|htop|top|ssh|tmux|man|less|more|fzf|sesh|yazi|watch|tail|astroterm|tetris) return ;;
-          esac
-          local delay=10
-          [[ $cmd == (rebuild|theme|transparent) ]] && delay=0
+          [[ $cmd == (rebuild|theme|transparent) ]] || return
+          local delay=0
           local t=$(_progress_tty)
           [[ -w $t ]] || return
+          # 係は、1回流すごとに持ち主のシェル（$$）が生きているか確かめ、いなければ線を消して止まる
+          # （コマンドの途中で窓を閉じると precmd が呼ばれず、係だけが取り残されて流れ続けた）
+          # 念のため、30 分たったら、持ち主が生きていても止まる（何かで止め忘れても、流れっぱなしにならない）
+          local owner=$$ limit=$(( EPOCHSECONDS + 1800 ))
           (
             sleep $delay
-            while true; do
-              for p in {0..100..4}; do printf '\e]9;4;1;%d\e\\' $p > $t; sleep 0.03; done
+            while kill -0 $owner 2>/dev/null && (( EPOCHSECONDS < limit )); do
+              for p in {0..100..2}; do printf '\e]9;4;1;%d\e\\' $p > $t; sleep 0.04; done
             done
+            printf '\e]9;4;0\e\\' > $t
           ) &!
           print -r -- $! > $_progress_file
         }
         _progress_precmd() {
           local st=$?
           if _progress_stop; then
-            if (( st != 0 && EPOCHSECONDS - _progress_start >= 10 )); then
+            if (( st != 0 && EPOCHSECONDS - _progress_start >= 5 )); then
               local t=$(_progress_tty)
               [[ -w $t ]] && ( printf '\e]9;4;2;100\e\\' > $t; sleep 2; printf '\e]9;4;0\e\\' > $t ) &!
             else
@@ -657,9 +735,12 @@ in
           fi
           return $st
         }
+        # シェルが閉じられるときも、係を止めて線を消す
+        _progress_exit() { _progress_stop && _progress_send 0; }
         zmodload zsh/datetime
         preexec_functions+=(_progress_preexec)
         precmd_functions+=(_progress_precmd)
+        zshexit_functions+=(_progress_exit)
       ''
     ];
   };
@@ -935,12 +1016,15 @@ in
   xdg.configFile."tmux/tmux.conf".text = lib.mkOrder 800 (
     let
       p = palette;
-      # Nerd Font の区切り記号（右向きの三角、右向きの線、左向きの三角）
-      # 見えない文字なので、直接書くと抜け落ちやすい。文字コードで指定する
-      r = builtins.fromJSON ''"\ue0b0"'';
-      rThin = builtins.fromJSON ''"\ue0b1"'';
-      l = builtins.fromJSON ''"\ue0b2"'';
-      lThin = builtins.fromJSON ''"\ue0b3"'';
+      # 区切りの記号（三角か斜め。bar.nix で選ぶ。上の barGlyphs）
+      inherit (barGlyphs)
+        r
+        rThin
+        l
+        lThin
+        lRise
+        lRiseThin
+        ;
       # 右側に、tmux の状態のアイコンをいつも並べる（sketchybar の右側と同じく、バーの色の上に細い三角で区切って並べる）
       # 普段は暗い色（fg_muted）で、その状態のときだけ色が付く（sketchybar と同じ: 動いているときは fg_dim、注意はオレンジ、危ないのは赤）。左から:
       #   ZOOM: パネルを最大化している（prefix + z）  COPY: コピーモード（prefix + [）  HIDE: このウィンドウにしまったパネルがある（prefix + h）
@@ -978,7 +1062,7 @@ in
       ];
       tmuxState =
         "#[bg=${p.bg_bar}] "
-        + lib.concatMapStringsSep " #[fg=${p.block_comment}]${lThin} " (
+        + lib.concatMapStringsSep " #[fg=${p.block_comment}]${lRiseThin} " (
           s: "#[fg=#{?${s.on},${s.color},${p.text_fg_muted}}]${builtins.fromJSON s.icon}" + lib.optionalString (s ? extra) "#{?${s.on},${s.extra},}"
         ) tmuxStates
         + "  ";
@@ -988,6 +1072,30 @@ in
       # Ghostty が知らせると「kitty-shell-cwd://ホスト名/パス」の形になるが、最後の名前（b:）だけ出すので同じに見える。b: は選ぶ式（#{?…}）の外にかけると効かないので、内側の2つにそれぞれかける
       # （pane_current_path は tmux が毎回 macOS に聞くので、ls のようにすぐ終わるコマンドだと、たまに空になって名前が一瞬消える）
       tmuxDir = "#{?pane_path,#{b:pane_path},#{b:pane_current_path}}";
+      # 今のタブの区切り（入口・番号のあとの明るい区切り・出口）。4 色の決まり: 番号のブロック block_fg → 一段明るい区切り block_fg_bright →
+      # 名前のブロック block_fg_muted → 一段明るい区切り block_comment
+      # 三角のときは ▶ ▶ ▶。斜めのときは、番号の奇数・偶数で台形の向きを交互にする（台形で帯をしきつめる並び。ユーザーと見本で決めた）:
+      #   奇数は ＼ ＼ ／（入口がセッションの ＼ と平行になり、1 番のときに ▽ のすき間ができない）、偶数は ／ ／ ＼
+      # tmux の #{?…} の中ではカンマで区切れないので、色は #[fg=…]#[bg=…] と分けて書く
+      odd = "#{e|m|:#{window_index},2}";
+      ul = builtins.fromJSON ''"\ue0bc"'';
+      curEntry =
+        if barShape == "slant" then
+          "#{?${odd},#[fg=${p.bg_bar}]#[bg=${p.block_fg}]${r},#[fg=${p.block_fg}]#[bg=${p.bg_bar}]${lRise}}"
+        else
+          "#[fg=${p.bg_bar},bg=${p.block_fg}]${r}";
+      curMid =
+        if barShape == "slant" then
+          "#[fg=${p.block_fg_bright}]#[bg=${p.block_fg_muted}]#{?${odd},${r},${ul}}"
+        else
+          "#[fg=${p.block_fg_bright},bg=${p.block_fg_muted}]${r}";
+      # 今ではないタブの、番号と名前の間の細い区切りも、今のタブになったときの「番号のあとの区切り」と同じ向き（奇数は ＼、偶数は ／）
+      otherThin = if barShape == "slant" then "#{?${odd},${rThin},${lRiseThin}}" else rThin;
+      curExit =
+        if barShape == "slant" then
+          "#[fg=${p.block_comment}]#[bg=${p.bg_bar}]#{?${odd},${ul},${r}}"
+        else
+          "#[fg=${p.block_comment},bg=${p.bg_bar}]${r}";
       claudePanes = "#{P:#{?#{m:*sh,#{pane_current_command}},,#{@claude}}}";
       claudeDot =
         "#{?#{m:*waiting*,${claudePanes}},#[fg=${p.red}]● ,"
@@ -1012,7 +1120,7 @@ in
       )
       ++ [ p.bg_bar ];
       rainbowArrows = lib.concatStrings (
-        lib.zipListsWith (bg: fg: "#[fg=${fg},bg=${bg}]${l}") (lib.init rainbow) (lib.tail rainbow)
+        lib.zipListsWith (bg: fg: "#[fg=${fg},bg=${bg}]${lRise}") (lib.init rainbow) (lib.tail rainbow)
       );
     in
     ''
@@ -1123,9 +1231,9 @@ in
       setw -g clock-mode-colour "${p.blue}"
       # 画面の大きさがちがう端末から見たときに、あまった部分を灰色で埋めない
       setw -g fill-character ""
-      setw -g window-status-format "#[fg=${p.bg_bar},bg=${p.bg_bar}]${r}#[default] #I #[fg=${p.block_comment}]${rThin}#[default] ${tmuxDir} ${claudeDot}#[fg=${p.bg_bar},bg=${p.bg_bar}]${r}"
+      setw -g window-status-format "#[fg=${p.bg_bar},bg=${p.bg_bar}]${r}#[default] #I #[fg=${p.block_comment}]${otherThin}#[default] ${tmuxDir} ${claudeDot}#[fg=${p.bg_bar},bg=${p.bg_bar}]${r}"
       # 選んでいるウィンドウ: 番号の右の三角と右端の三角は、旧環境と同じくブロックより1段明るい色
-      setw -g window-status-current-format "#[fg=${p.bg_bar},bg=${p.block_fg}]${r}#[fg=${p.block_fg_muted},bg=${p.block_fg}] #I #[fg=${p.block_fg_bright},bg=${p.block_fg_muted}]${r}#[fg=${p.block_fg_bright}] ${tmuxDir} ${claudeDot}#[fg=${p.block_comment},bg=${p.bg_bar}]${r}"
+      setw -g window-status-current-format "${curEntry}#[fg=${p.block_fg_muted},bg=${p.block_fg}] #I ${curMid}#[fg=${p.block_fg_bright}] ${tmuxDir} ${claudeDot}${curExit}"
     ''
   );
   # プロジェクトのフォルダに入ると、その .envrc（flake.nix の devShell）の環境に自動で切り替わる
@@ -1206,6 +1314,8 @@ in
   };
   # palette.nix の色を Neovim の Lua から require("palette") で読めるようにする（色の定義を1か所に保つ）
   xdg.dataFile."nvim-nix/site/lua/palette.lua".text = "return " + lib.generators.toLua { } palette;
+  # バーの区切りの形と記号（bar.nix）を require("bar") で読めるようにする
+  xdg.dataFile."nvim-nix/site/lua/bar.lua".text = "return " + lib.generators.toLua { } (builtins.removeAttrs barGlyphs [ "lRise" "lRiseThin" ] // { shape = barShape; });
   # Neovim で使うテーマの名前（nvim/init.lua が読む）
   xdg.dataFile."nvim-nix/site/lua/theme.lua".text = "return " + lib.generators.toLua { } {
     inherit (theme) nvim;
@@ -1248,6 +1358,7 @@ in
     claude-statusline
     # フォントを切り替える（font 名前）
     font-switch
+    bar-switch
     # 半透明を切り替える（transparent on / off / 0.8）
     transparent-switch
     # よく打つコマンドに名前を付けて呼ぶ（プロジェクトの justfile に書く。Makefile の代わり）
@@ -1429,16 +1540,37 @@ in
   xdg.configFile."sketchybar/palette.lua".text = "return " + lib.generators.toLua { } palette;
   # 文字のフォント（sketchybar/settings.lua が読む）
   xdg.configFile."sketchybar/font.lua".text = "return " + lib.generators.toLua { } font;
+  # バーの区切りの形と記号（bar.nix）。sketchybar（helpers/powerline.lua）と Neovim（require("bar")）が読む
+  # sketchybar の左向き（L）は右側でしか使わないので、tmux の右側と同じく左下がり（lRise）にする（ユーザーの希望）
+  xdg.configFile."sketchybar/bar.lua".text = "return " + lib.generators.toLua { } (
+    builtins.removeAttrs barGlyphs [ "lRise" "lRiseThin" ]
+    // {
+      shape = barShape;
+      l = barGlyphs.lRise;
+      lThin = barGlyphs.lRiseThin;
+      # 今のスペースの台形で使う ◤（左上の直角三角形。斜めの辺は左下がり）。三角のときは使わないので ▶ と同じにしておく
+      ul = if barShape == "slant" then builtins.fromJSON ''"\ue0bc"'' else barGlyphs.r;
+    }
+  );
   # 右側の細い区切りの画像（sketchybar/items/init.lua）。色は左側の区切りと tmux のバーの区切りと同じ block_comment（comment をバーの地に寄せて暗くした色）
   xdg.configFile."sketchybar/sep_thin_left.png".source =
     pkgs.runCommand "sep-thin-left.png" { nativeBuildInputs = [ pkgs.imagemagick ]; }
-      "magick -size 22x50 xc:none -fill none -stroke '${palette.block_comment}' -strokewidth 2 -draw 'polyline 21,-1 1,25 21,51' PNG32:$out";
+      # 斜めのときは、左下がりの1本の線（／。tmux の右側と同じ）
+      "magick -size 22x50 xc:none -fill none -stroke '${palette.block_comment}' -strokewidth 2 -draw '${
+        if barShape == "slant" then "line 21,-1 1,51" else "polyline 21,-1 1,25 21,51"
+      }' PNG32:$out";
   # 塗りの三角の画像（sketchybar/helpers/powerline.lua）。文字の三角は sketchybar が約 0.75pt 下に描き、帯からはみ出すので、
   # 画像で描いて帯（高さ 25pt）にぴったり置く。palette のすべての色で、右向き（R）と左向き（L）を作る（ファイル名は色の16進）
   # 幅は三角の部品と同じ 13pt（Retina なので 26px）。8 倍の大きさで描いてから縮め、斜めの辺をなめらかにする
   # 高さは帯（25pt）より 1pt 高い 26pt（52px）にして、三角は上の 25pt に描く。バーの高さ 38 の真ん中に置くと、帯（背景）は 6pt の位置に
   # 切り捨てて描かれるが、帯と同じ高さの画像は 6.5pt の位置に描かれて 0.5pt 下にずれる。1pt 高い画像なら 6pt の位置に置かれ、帯と重なる（画素で測った）
+  # 斜めのときは、R が左下の直角三角形（◣。斜めの辺は右下がり）、L が右下の直角三角形（◢。斜めの辺は左下がり）。
+  # U は左上の直角三角形（◤。斜めの辺は左下がり。今のスペースの台形で使う。三角のときは使わない）
   xdg.configFile."sketchybar/arrows".source =
+    let
+      arrowR = if barShape == "slant" then "0,0 208,400 0,400" else "0,0 208,200 0,400";
+      arrowL = if barShape == "slant" then "208,0 208,400 0,400" else "208,0 0,200 208,400";
+    in
     pkgs.runCommand "sketchybar-arrows" { nativeBuildInputs = [ pkgs.imagemagick ]; } (
       "mkdir $out
 "
@@ -1448,11 +1580,19 @@ in
           name = lib.removePrefix "#" (lib.toLower hex);
         in
         ''
-          magick -size 208x416 xc:none -fill '${hex}' -draw 'polygon 0,0 208,200 0,400' -resize 26x52! PNG32:$out/R_${name}.png
-          magick -size 208x416 xc:none -fill '${hex}' -draw 'polygon 208,0 0,200 208,400' -resize 26x52! PNG32:$out/L_${name}.png
+          magick -size 208x416 xc:none -fill '${hex}' -draw 'polygon ${arrowR}' -resize 26x52! PNG32:$out/R_${name}.png
+          magick -size 208x416 xc:none -fill '${hex}' -draw 'polygon ${arrowL}' -resize 26x52! PNG32:$out/L_${name}.png
+          magick -size 208x416 xc:none -fill '${hex}' -draw 'polygon 0,0 208,0 0,400' -resize 26x52! PNG32:$out/U_${name}.png
         ''
       ) (lib.unique (builtins.filter (v: builtins.isString v && lib.hasPrefix "#" v) (builtins.attrValues palette)))
     );
+  # りんごのブロックの右の区切りの画像（sketchybar/items/logo/apple.lua）。りんごのブロックはバーの高さいっぱい（38pt）なので、
+  # 区切りもバーの高さいっぱい（幅はほかの区切りと同じ傾きになる 13 × 38 / 25 ≒ 20pt）。色はテーマのメインの背景（bg）
+  xdg.configFile."sketchybar/apple_arrow.png".source =
+    pkgs.runCommand "sketchybar-apple-arrow.png" { nativeBuildInputs = [ pkgs.imagemagick ]; }
+      "magick -size 320x608 xc:none -fill '${palette.bg}' -draw 'polygon ${
+        if barShape == "slant" then "0,0 320,608 0,608" else "0,0 320,304 0,608"
+      }' -resize 40x76! PNG32:$out";
   xdg.configFile."sketchybar/icon_map.lua".source =
     "${pkgs.sketchybar-app-font}/lib/sketchybar-app-font/icon_map.lua";
 
@@ -1497,8 +1637,21 @@ in
     // {
       custom-shader = "${pkgs.writeText "padding.glsl" (
         builtins.replaceStrings
-          [ "opacity = 1.0" ]
-          [ "opacity = ${if transparent then backgroundOpacity else "1.0"}" ]
+          [ "opacity = 1.0" "barColor = vec3(0.0, 0.0, 0.0)" "topPad = 8.0" "cellH = 49.0" "cellW = 22.0" ]
+          [
+            "opacity = ${if transparent then backgroundOpacity else "1.0"}"
+            # バーの色を 0〜1 の3つの数にして渡す（#rrggbb を 2 けたずつ読む）
+            "barColor = vec3(${
+              lib.concatMapStringsSep ", " (
+                i: toString ((lib.fromHexString (builtins.substring i 2 palette.bg_bar)) / 255.0)
+              ) [ 1 3 5 ]
+            })"
+            # 画面の px（Retina は 1pt = 2px）。上の余白は window-padding-y の上（4pt）。
+            # 行の高さ・マスの幅は fonts.nix の決まり（どのフォントも 49px・22px になるよう adjust している）
+            "topPad = 8.0"
+            "cellH = 49.0"
+            "cellW = 22.0"
+          ]
           (builtins.readFile ./ghostty/padding.glsl)
       )}";
       custom-shader-animation = false;

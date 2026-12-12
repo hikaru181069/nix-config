@@ -2,6 +2,18 @@
 -- 左: モード | ブランチ | ファイル名　　右: マクロの記録中 | 診断 | 変更行数 | ファイルの種類 | 位置（%）| 行:列
 local p = require("palette")
 
+-- 区切りの形と記号は、bar コマンドで選んだもの（home.nix が lua/bar.lua に書き出す）。
+-- 斜め（slant）のときは、ブロックの隣に残像（右下がりの斜め ◣ ◥ を 4 枚）、三角（triangle）のときは前と同じ三角 1 つ
+-- まだ bar.lua が無いとき（rebuild の前）は斜め
+local ok, bar_shape = pcall(require, "bar")
+if not ok then
+  bar_shape = { shape = "slant", r = "\u{e0b8}", rThin = "\u{e0b9}", l = "\u{e0be}", lThin = "\u{e0bf}" }
+end
+local SLANT = bar_shape.shape == "slant"
+-- LOWER_LEFT・UPPER_RIGHT は、ブロックの隣の記号（斜めなら ◣ ◥、三角なら ▶ ◀）。RIGHT_THIN・LEFT_THIN は細い区切り
+local LOWER_LEFT, UPPER_RIGHT = bar_shape.r, bar_shape.l
+local RIGHT_THIN, LEFT_THIN = bar_shape.rThin, bar_shape.lThin
+
 -- バー全体の色（両端のブロック以外）。fg は細い区切りと、選んでいないウィンドウの文字の色
 -- 3つのバー（Neovim・tmux・sketchybar）で同じ決まり: 区切りと選んでいないものは comment、情報の文字とアイコンは fg_dim
 local bar = { fg = p.text_comment, bg = p.bg_bar }
@@ -38,17 +50,49 @@ local function block(component, right)
   }
 end
 
--- 部品: ブロックの隣の三角
-local function arrow(glyph)
+-- 2つの色（#rrggbb）を t の割合で混ぜる（t = 0 で a、1 で b）
+local function mix(a, b, t)
+  local out = "#"
+  for i = 2, 6, 2 do
+    local x, y = tonumber(a:sub(i, i + 1), 16), tonumber(b:sub(i, i + 1), 16)
+    out = out .. string.format("%02x", math.floor(x + (y - x) * t + 0.5))
+  end
+  return out
+end
+
+-- 部品: ブロックの隣の残像（斜めを 4 枚重ね、モードの色からバーの色へだんだん暗くする。走り抜けたあとの残像のように見せる）
+-- 行番号の「今の行に近いほど明るい」（lua/linenr_fade.lua）と同じ考え方。混ぜる割合は、ブロック側から 35%・60%・82%
+-- 三角のときは残像なし（ブロックからバーへ 1 枚だけ）
+local TRAIL = SLANT and { 0, 0.35, 0.6, 0.82, 1 } or { 0, 1 }
+local function trail_color(i)
+  return i >= #TRAIL and p.bg_bar or mix(current().block, p.bg_bar, TRAIL[i])
+end
+-- side が "left" なら左のブロックの右側（◣ を右へ）、"right" なら右のブロックの左側（◥ を左へ）。i は 1〜4（ブロックに近い順）
+local function trail(side, i)
   return {
     function()
-      return glyph
+      return side == "left" and LOWER_LEFT or UPPER_RIGHT
     end,
     color = function()
-      return { fg = current().block, bg = p.bg_bar }
+      return { fg = trail_color(i), bg = trail_color(i + 1) }
     end,
     padding = 0,
   }
+end
+local function trails(side)
+  local list = {}
+  for i = 1, #TRAIL - 1 do
+    table.insert(list, trail(side, i))
+  end
+  if side == "right" then
+    -- 右側は、バーに近いほう（いちばん暗い）から並べる
+    local rev = {}
+    for i = #list, 1, -1 do
+      table.insert(rev, list[i])
+    end
+    list = rev
+  end
+  return list
 end
 
 -- 部品: バーの上の文字（ふつうの太さ。太字は両端のモードと行:列のブロックだけ）
@@ -94,9 +138,6 @@ local function recording()
   return reg ~= "" and ("\u{f111} REC @" .. reg) or ""
 end
 
--- Nerd Font の記号（見えない文字なので文字コードで書く）
-local RIGHT, RIGHT_THIN = "\u{e0b0}", "\u{e0b1}"
-local LEFT, LEFT_THIN = "\u{e0b2}", "\u{e0b3}"
 
 -- 部品のない真ん中と、選んでいないウィンドウも同じ色にして、1本のバーに見せる
 local section = { a = bar, b = bar, c = bar }
@@ -118,7 +159,7 @@ require("lualine").setup({
         local skk = package.loaded["skk"] and package.loaded["skk"].mark() or ""
         return (" %s "):format(current().name .. (skk ~= "" and " " .. skk or ""))
       end),
-      arrow(RIGHT),
+      unpack(trails("left")), -- 表のいちばん最後なので、4 枚とも入る
     },
     lualine_b = {
       text("branch"),
@@ -144,12 +185,11 @@ require("lualine").setup({
       text("filetype"),
     },
     lualine_y = { separator(LEFT_THIN, 1, has_filetype) },
-    lualine_z = {
-      text("progress"),
-      arrow(LEFT),
+    lualine_z = vim.list_extend(
+      vim.list_extend({ text("progress") }, trails("right")),
       -- 右の空きは1マス少なくする（画面の右端では、Ghostty の余白も同じ色で塗られて右だけ長く見える）
-      block("location", 0),
-    },
+      { block("location", 0) }
+    ),
   },
 })
 

@@ -42,6 +42,23 @@ M.colors = {
 -- 明るい版（ruri-bright）: 明るい場所用。背景とコードの色は同じで、文字の段（subtext0・subtext1・text）を catppuccin と同じ明るさに戻し、
 -- コメント・かっこの段（overlay0〜2）を 0.05 だけ明るくした（コードの色より暗いままにする。overlay2 0.58 → 0.63、コードの色は平均 0.67）
 M.variants = {
+  -- 深い版（ruri-deep）: 土台の12段を、段と段の差はそのままで、全体を 0.03 暗くした（OKLCH の明るさ）。14色は同じ
+  -- （0.03 までは背景の青さ（鮮やかさ 0.062）が保たれる。0.06 からは画面で出せる青さに限りがあり、黒に近づく）
+  deep = {
+    context = "#1d1f51", -- 関数の帯（#24275a を 0.03 暗くした）
+    crust = "#000003",
+    mantle = "#00000f",
+    base = "#000119",
+    surface0 = "#05112f",
+    surface1 = "#142445",
+    surface2 = "#22375a",
+    overlay0 = "#344c70",
+    overlay1 = "#445e87",
+    overlay2 = "#54739d",
+    subtext0 = "#6487b3",
+    subtext1 = "#769bca",
+    text = "#86aee1",
+  },
   bright = {
     overlay0 = "#496289",
     overlay1 = "#5a76a0",
@@ -95,12 +112,6 @@ function M.load(variant)
     cache = false,
     -- コードの色分けは catppuccin-mocha と同じ割り当てにする（Neovim の catppuccin から取り出した 232 か所）
     on_highlights = function(hl)
-      -- お試し（保留中）: 画面の部品の色も catppuccin の決め方にする。:RuriUI で切りかえる（ふつうは tokyonight の決め方）
-      if vim.g.ruri_catppuccin_ui then
-        for name, attrs in pairs(require("ruri_catppuccin_ui")(c)) do
-          hl[name] = attrs
-        end
-      end
       for name, attrs in pairs(M.syntax(c)) do
         hl[name] = attrs
       end
@@ -114,6 +125,15 @@ function M.load(variant)
       -- かっこの対応: solarized-osaka と同じく「赤の背景に、同じ赤の淡い文字」の札にする（osaka は red500 の背景に red100 の文字）。
       -- 文字は ruri の red を、osaka の red500 → red100 と同じ比率（明るさ 1.36 倍・鮮やかさ 0.58 倍）で淡くした #ffaec3
       hl.MatchParen = { fg = "#ffaec3", bg = c.red, bold = true }
+      -- 関数の帯（画面の上に出る、今いる関数やかたまりの見出し）: solarized-osaka の帯（violet900 #24275a）の明るさ・鮮やかさのまま、
+      -- 色みを ruri のすみれ（lavender）にした #24275a（lavender の色み 277° が violet900 と同じなので、osaka と同じ色になった）
+      -- 深い版（deep）は土台と同じく 0.03 暗くする（帯は背景の仲間の色なので。黄色の線やかっこの札などの目印は、コードの色と同じくそのまま）
+      hl.TreesitterContext = { bg = c.context or "#24275a" }
+      -- 折りたたんだ行: solarized-osaka と同じく、土台の段の背景（osaka の base02 → ruri の surface1）に、本文の色の太字
+      hl.Folded = { fg = c.text, bg = c.surface1, bold = true }
+      -- 探したときの当たり（/ で探す）: ほかの当たりは黄色の背景に暗い文字（前は背景の青にまぎれる暗い青 #213e7c で目立たなかった）。
+      -- 今いる当たり（CurSearch）は tokyonight の決め方の peach のままなので、黄色＝ほかの当たり、オレンジ＝今いる当たり で見分けられる
+      hl.Search = { fg = c.base, bg = c.yellow }
       hl.SnacksIndent = { fg = c.surface0 }
       hl.SnacksIndentScope = { fg = "#9e8400" }
       for kind, color in pairs({ Error = c.red, Warn = c.yellow, Info = c.blue, Hint = c.teal }) do
@@ -121,9 +141,9 @@ function M.load(variant)
         hl["DiagnosticUnderline" .. kind] = { sp = color, undercurl = true }
         hl["DiagnosticVirtualText" .. kind] = { fg = color, bg = blend(color, 0.28, c.base) }
       end
-      -- コードの太字・ななめは sora の書き方にする（色は ruri のまま）。:RuriStyle で catppuccin の書き方と見比べられる
+      -- コードの太字・ななめは sora の書き方にする（色は ruri のまま）
       -- sora の書き方は tokyonight の標準（キーワードをななめ）に近く、画面の部品の tokyonight ともそろう
-      if vim.g.ruri_sora_style ~= false then
+      do
         local sora = require("ruri_sora_style")
         for name, attrs in pairs(M.syntax(c)) do
           local plain = vim.deepcopy(attrs)
@@ -142,20 +162,6 @@ function M.load(variant)
   })
   vim.g.colors_name = variant and ("ruri-" .. variant) or "ruri"
 end
-
--- :RuriStyle で、コードの太字・ななめを sora ⇔ catppuccin の書き方に切りかえて読みこみ直す（見比べ用。Neovim を閉じると sora の書き方に戻る）
-vim.api.nvim_create_user_command("RuriStyle", function()
-  vim.g.ruri_sora_style = vim.g.ruri_sora_style == false
-  vim.cmd.colorscheme(vim.g.colors_name or "ruri")
-  vim.notify("コードの太字・ななめ: " .. (vim.g.ruri_sora_style and "sora の書き方" or "catppuccin の書き方"))
-end, { desc = "ruri のコードの太字・ななめの書き方を切りかえる（お試し）" })
-
--- :RuriUI で、画面の部品の色の決め方を tokyonight ⇔ catppuccin に切りかえて読みこみ直す（お試し。Neovim を閉じると元に戻る）
-vim.api.nvim_create_user_command("RuriUI", function()
-  vim.g.ruri_catppuccin_ui = not vim.g.ruri_catppuccin_ui
-  vim.cmd.colorscheme("ruri")
-  vim.notify("画面の部品の色: " .. (vim.g.ruri_catppuccin_ui and "catppuccin の決め方" or "tokyonight の決め方"))
-end, { desc = "ruri の画面の部品の色の決め方を切りかえる（お試し）" })
 
 -- catppuccin-mocha の割り当て（c.名前 は上の14色と12段）
 function M.syntax(c)

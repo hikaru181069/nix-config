@@ -2,10 +2,16 @@
 -- 「文字の色 = 前の区切りの色、背景 = 次の区切りの色」で置いて、区切りどうしを矢印でつなぐ
 local M = {}
 
-M.R = "\u{e0b0}" -- 右向きの三角（塗り）
-M.R_THIN = "\u{e0b1}" -- 右向きの三角（線だけ）
-M.L = "\u{e0b2}" -- 左向きの三角（塗り）
-M.L_THIN = "\u{e0b3}" -- 左向きの三角（線だけ）
+-- 区切りの記号は、bar コマンドで選んだ形（三角か右下がりの斜め。home.nix が bar.lua に書き出す）
+-- R は「左の色から右の色へ」、L は「右の色から左の色へ」。THIN は線だけ。名前は三角のときのまま（右向き・左向き）
+local bar = dofile(os.getenv("HOME") .. "/.config-nix/sketchybar/bar.lua")
+M.R = bar.r -- 右向きの三角（塗り）。斜めなら ◣
+M.R_THIN = bar.rThin -- 右向きの三角（線だけ）。斜めなら ＼
+M.L = bar.l -- 左向きの三角（塗り）。斜めなら ◢（右側と、今のスペースの台形の入口で使う）
+M.L_THIN = bar.lThin -- 左向きの三角（線だけ）。斜めなら ／（右側だけで使う）
+-- 斜めのときだけ使う ◤（今のスペースの台形）。三角のときは R と同じ
+M.UL = bar.ul or bar.r
+M.SLANT = bar.shape == "slant"
 
 -- 区切りの高さ。三角の記号の高さをこれにぴったり合わせる
 -- tmux のステータスライン（ターミナルの1行）と同じ高さにする: Ghostty の font-size 18.5 × 1.32 = 24.42 を
@@ -31,6 +37,9 @@ end
 -- 文字の三角は sketchybar が背景より約 0.75pt 下に描き、帯からはみ出す（位置は 1pt 単位でしか動かせない）ので、画像で描く
 local ARROW_DIR = os.getenv("HOME") .. "/.config-nix/sketchybar/arrows/"
 local DIRECTION = { [M.R] = "R", [M.L] = "L" }
+if M.UL ~= M.R then
+  DIRECTION[M.UL] = "U"
+end
 M.ARROW_WIDTH = 13 -- 画像の三角の幅（文字の三角と同じ）
 
 -- 三角の画像の場所。塗りの三角でないとき（線だけの三角）や、色の画像が無いとき（透明など）は nil

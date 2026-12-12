@@ -16,6 +16,14 @@ vim.o.signcolumn = "yes"
 -- ファイルの終わりより下に出る ~ を消す。左右の分割の区切りは細い線（色は fill_panel）
 vim.opt.fillchars = { eob = " ", vert = "│" }
 
+-- 折りたたみ: 関数やかたまりごとに、コードの形（treesitter）からたためる範囲を決める。za で たたむ・ひらく、zM で全部たたむ、zR で全部ひらく
+-- 開いたときは全部ひらいたまま（foldlevel 99）。たたんだ行は、1 行目のコードを色付きのまま見せる（foldtext を空にする）
+vim.o.foldmethod = "expr"
+vim.o.foldexpr = "v:lua.vim.treesitter.foldexpr()"
+vim.o.foldlevel = 99
+vim.o.foldlevelstart = 99
+vim.o.foldtext = ""
+
 -- カーソルの上下に、いつも 8 行の余白を残す（画面のいちばん下で書いていても、その下が見える）
 -- ファイルの最後でも余白を残すのは scrollEOF.nvim（下で setup）
 vim.o.scrolloff = 8
@@ -135,6 +143,8 @@ local extra_themes = {
   ruri = {},
   -- Ruri の明るい版（文字とコメントだけ明るくした。nvim/colors/ruri-bright.lua）
   ["ruri-bright"] = {},
+  -- Ruri の深い版（土台を全体に少し暗くした。nvim/colors/ruri-deep.lua）
+  ["ruri-deep"] = {},
   oxocarbon = { src = "nyoom-engineering/oxocarbon.nvim" },
   cyberdream = { src = "scottmckendry/cyberdream.nvim" },
   vesper = { src = "datsfilipe/vesper.nvim" },
@@ -434,9 +444,18 @@ vim.keymap.set("n", "<leader>fb", builtin.buffers, { desc = "開いているバ�
 vim.keymap.set("n", "<leader>fh", builtin.help_tags, { desc = "ヘルプ" })
 
 -- ファイルツリー（旧設定と同じく右側、幅 25、中身が1つだけのフォルダはまとめて1行にする）
+-- エラー・警告のあるファイルに診断の印を付ける（閉じたフォルダにも中身の印を出す）。アイコンは vim.diagnostic.config と同じ
+-- 印が付くのは LSP が調べたファイル（開いたことのあるファイル）だけ
 require("nvim-tree").setup({
   view = { width = 25, side = "right" },
   renderer = { group_empty = true },
+  -- タブ（bufferline）などでファイルを切りかえたら、一覧もそのファイルの行に移る（閉じたフォルダはひらく）
+  update_focused_file = { enable = true },
+  diagnostics = {
+    enable = true,
+    show_on_dirs = true,
+    icons = { error = "\u{f057}", warning = "\u{f071}", info = "\u{f05a}", hint = "\u{f0335}" },
+  },
 })
 -- ツリー・no-neck-pain の余白を、同じ背景にする（本文と同じ色のマスがあると、カーソル行の帯が途中で欠けて見える）。分割の区切りは細い線（下）
 -- 色はバー（tmux・sketchybar・タブの行の空き）と同じ bg_bar。nvim-tree が色を決めたあと（setup のあと）に行う
@@ -513,6 +532,8 @@ require("hover_ja").setup()
 -- Neovim の中で日本語を打つ（skkeleton。書いている途中で Ctrl-J でオン・オフ。lua/skk.lua）
 require("skk")
 require("scrollEOF").setup()
+-- 行番号を、今の行に近いほど明るく、遠いほど暗く描く（lua/linenr_fade.lua）
+require("linenr_fade").setup()
 -- 入っているプラグインの一覧（:Plugins・スペース → p）。Neovim の vim.pack の公式の見方（offline なので更新は取ってこない）
 -- ]] [[ で移動、gO で名前の目次、K で詳しい情報、gra で操作（今使っていないものを消す・更新する など）、q で閉じる
 -- 一覧は vim.pack が画面いっぱいに開く（中身はタブページだが、タブの行に番号は出さないので意識しなくてよい）。q で閉じて元の画面に戻る
@@ -625,9 +646,13 @@ vim.keymap.set("n", "<leader>gf", "<cmd>LazyGitCurrentFile<cr>", { desc = "こ�
 -- インデントの縦線。今いるかたまり（関数など）の線は目立たせる
 -- 選択肢から選ぶ画面（vim.ui.select。デバッガーの始め方など）も snacks に任せる。標準のままだと、選択肢と番号の入力欄が
 -- noice の2つの窓に分かれてコードに重なり、埋もれて見えにくかった。snacks だと1つの窓にまとまり、j / k か矢印で選んで Enter
+-- 開いたときの画面（ダッシュボード。写真とキー。lua/dashboard.lua）。写真を出す snacks.image も使う
+require("dashboard").setup()
 require("snacks").setup({
   indent = { enabled = true, animate = { enabled = false }, scope = { enabled = true } },
   picker = { enabled = true, ui_select = true },
+  dashboard = require("dashboard").opts(),
+  image = { enabled = true },
 })
 
 -- 今いる関数などの見出しを上に出す（旧設定と同じく最大3行、低いウィンドウでは出さない）

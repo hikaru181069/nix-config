@@ -15,7 +15,8 @@ SBAR.bar({
   sticky = true,
   font_smoothing = true,
   padding_right = PADDINGS,
-  padding_left = PADDINGS,
+  -- りんごのブロックを左端まで広げるので、左の余白は 0（items/logo/apple.lua）
+  padding_left = 0,
   y_offset = 0,
   margin = 0,
   notch_width = 200,

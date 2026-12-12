@@ -58,6 +58,11 @@ $.NSRunLoop.currentRunLoop.run;
 ]==]
 
 local focused = true
+-- tmux の中かどうかと、たずね方は起動したときに決めておく（vim.system の終わりの処理の中では vim.env が使えない）
+local in_tmux = vim.env.TMUX ~= nil and vim.env.TMUX_PANE ~= nil
+local check = in_tmux
+    and { "tmux", "display", "-p", "-t", vim.env.TMUX_PANE, "#{&&:#{pane_active},#{&&:#{window_active},#{session_attached}}}" }
+  or { "true" }
 vim.api.nvim_create_autocmd("FocusGained", { callback = function() focused = true end })
 vim.api.nvim_create_autocmd("FocusLost", { callback = function() focused = false end })
 
@@ -67,11 +72,19 @@ vim.fn.jobstart({ "osascript", "-l", "JavaScript", "-e", watcher }, {
     if not focused or not in_normal_or_visual() then
       return
     end
-    -- 英字に戻したときにも通知が来るので、いまの入力ソースを見て英字でないときだけ切り替える
-    vim.system({ "macism" }, { text = true }, function(r)
-      if vim.trim(r.stdout or "") ~= ABC then
-        to_abc()
+    -- tmux の中なら、このパネルが「つながっている画面で、今選ばれているウィンドウの、選ばれているパネル」かも毎回たずねる。
+    -- 「画面を離れた」の知らせ（FocusLost）は、Ghostty を閉じたときやパネルをしまったときに届かないことがあり、
+    -- 使っていない Neovim が自分を使われていると思ったまま、ほかの画面の日本語入力まで英字に戻していた（2026-12-12）
+    vim.system(check, { text = true }, function(t)
+      if t.code ~= 0 or (in_tmux and vim.trim(t.stdout or "") ~= "1") then
+        return
       end
+      -- 英字に戻したときにも通知が来るので、いまの入力ソースを見て英字でないときだけ切り替える
+      vim.system({ "macism" }, { text = true }, function(r)
+        if vim.trim(r.stdout or "") ~= ABC then
+          to_abc()
+        end
+      end)
     end)
   end,
 })

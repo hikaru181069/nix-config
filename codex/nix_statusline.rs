@@ -4,8 +4,9 @@
 //! ファイルが無い・読めない・色の数が少ない端末では None を返し、Codex の元の描き方に戻る。
 //!
 //! 形（Neovim の nvim/lua/statusline.lua と同じ）
-//!   左端: 1つ目の項目をかたまりにする（地 block、文字 bar、太字）。そのあとに同じ色の三角（）
-//!   残り: 文字 text の項目を、細い区切り（。色 sep）でつなぐ
+//!   左端: 1つ目の項目をかたまりにする（地 block、文字 bar、太字）。そのあとに同じ色の三角（）か斜め（◣）
+//!   残り: 文字 text の項目を、細い区切り（か ＼。色 sep）でつなぐ
+//!   区切りの記号は、色のファイルの right・right_thin の行（bar コマンドで選んだ形。無ければ三角）
 //!   行全体の地は bar（tmux のバーと同じ色）
 
 use std::collections::HashMap;
@@ -29,6 +30,8 @@ pub(crate) struct Colors {
     block: Color,
     text: Color,
     sep: Color,
+    right: String,
+    right_thin: String,
 }
 
 fn parse_hex(hex: &str) -> Option<Color> {
@@ -58,11 +61,23 @@ pub(crate) fn colors() -> Option<&'static Colors> {
                     Some((name, parse_hex(hex)?))
                 })
                 .collect();
+            // 区切りの記号（「right 記号」の行）。無ければ三角
+            let glyph = |key: &str, default: &str| {
+                text.lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(char::is_whitespace)?;
+                        (name == key).then(|| value.trim().to_string())
+                    })
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or_else(|| default.to_string())
+            };
             Some(Colors {
                 bar: *map.get("bar")?,
                 block: *map.get("block")?,
                 text: *map.get("text")?,
                 sep: *map.get("sep")?,
+                right: glyph("right", RIGHT),
+                right_thin: glyph("right_thin", RIGHT_THIN),
             })
         })
         .as_ref()
@@ -93,11 +108,11 @@ pub(crate) fn build(
             .add_modifier(Modifier::BOLD),
     ));
     line.line
-        .push_span(Span::styled(RIGHT, Style::default().fg(c.block).bg(c.bar)));
+        .push_span(Span::styled(c.right.as_str(), Style::default().fg(c.block).bg(c.bar)));
     for (index, (item, text)) in segments.enumerate() {
         if index > 0 {
             line.line
-                .push_span(Span::styled(RIGHT_THIN, Style::default().fg(c.sep).bg(c.bar)));
+                .push_span(Span::styled(c.right_thin.as_str(), Style::default().fg(c.sep).bg(c.bar)));
         }
         let style = Style::default().fg(c.text).bg(c.bar);
         if item == StatusLineItem::PullRequestNumber {

@@ -79,12 +79,19 @@ function M.write(path)
   -- Codex のステータスラインの色（flake.nix で書きかえた Codex が読む。codex/nix_statusline.rs）
   -- Neovim のステータスライン（nvim/lua/statusline.lua）と同じパレットの色: 地 bg_bar、左端のかたまり block_fg_dim、
   -- 文字 text_fg_dim、細い区切り block_comment
+  local ok, bar = pcall(require, "bar")
+  if not ok then
+    bar = { r = "\u{e0b0}", rThin = "\u{e0b1}" }
+  end
   local status = vim.fn.expand("~/.codex/themes/nix-config-statusline")
   vim.fn.writefile({
     "bar " .. p.bg_bar,
     "block " .. p.block_fg_dim,
     "text " .. p.text_fg_dim,
     "sep " .. p.block_comment,
+    -- 区切りの記号（bar コマンドで選んだ形。Codex の nix_statusline.rs が読む）
+    "right " .. bar.r,
+    "right_thin " .. bar.rThin,
   }, status .. ".tmp")
   os.rename(status .. ".tmp", status)
 end

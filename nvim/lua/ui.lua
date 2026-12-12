@@ -65,7 +65,12 @@ require("bufferline").setup({
       -- ほかは番号だけ（tmux のほかのタブと同じ text_comment）で、間に細い区切り（block_comment）
       -- 色は名前の付いた色（下の TabPage〜）を指す。bufferline は右の欄の色を「何番目か」ごとに1回だけ登録して上書きしないので、
       -- 色を直接書くと、タブページの数が変わったときに番目と色がずれる（3 番が背景と同じ色になって見えなくなった）
+      -- 区切りの記号は、bar コマンドで選んだ形（三角か右下がりの斜め。lua/bar.lua）
       right = function()
+        local ok, glyph = pcall(require, "bar")
+        if not ok then
+          glyph = { r = "\u{e0b8}", l = "\u{e0be}", lThin = "\u{e0bf}" }
+        end
         local tabs = vim.api.nvim_list_tabpages()
         if #tabs < 2 then
           return {}
@@ -75,13 +80,13 @@ require("bufferline").setup({
         for i, tab in ipairs(tabs) do
           local nr = vim.api.nvim_tabpage_get_number(tab)
           if tab == current then
-            table.insert(items, { text = "\u{e0b2}", link = "TabPageArrow" })
+            table.insert(items, { text = glyph.l, link = "TabPageArrow" })
             table.insert(items, { text = " " .. nr .. " ", link = "TabPageCurrent" })
-            table.insert(items, { text = "\u{e0b0}", link = "TabPageArrow" })
+            table.insert(items, { text = glyph.r, link = "TabPageArrow" })
           else
             table.insert(items, { text = " " .. nr .. " ", link = "TabPageOther" })
             if i < #tabs and tabs[i + 1] ~= current then
-              table.insert(items, { text = "\u{e0b3}", link = "TabPageSeparator" })
+              table.insert(items, { text = glyph.lThin, link = "TabPageSeparator" })
             end
           end
         end
